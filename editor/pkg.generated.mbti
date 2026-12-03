@@ -12,13 +12,26 @@ import {
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Decoration {
+  start : Int32
+  end : Int32
+  style : @tui.Style
+}
+pub fn Decoration::Decoration(start~ : Int32, end~ : Int32, style~ : @tui.Style) -> Self
+
+type Decorations
+pub fn Decorations::clear(Self) -> Unit
+pub fn Decorations::set(Self, ArrayView[Decoration]) -> Unit
+
 type Editor
 pub fn Editor::Editor(text? : StringView) -> Self
 pub fn Editor::clear(Self) -> Unit
+pub fn Editor::create_decorations(Self) -> Decorations
 pub fn Editor::delete_after(Self) -> Unit
 pub fn Editor::delete_before(Self) -> Unit
 pub fn Editor::delete_word_before(Self) -> Unit
-pub fn Editor::draw(Self, @tui.Frame, @tui.Rect, style? : @tui.Style, focused? : Bool, highlight? : (String) -> Array[@tui.Span], line_numbers? : @tui.Style, current_line? : @tui.Style) -> Unit
+pub fn Editor::draw(Self, @tui.Frame, @tui.Rect, style? : @tui.Style, focused? : Bool, line_numbers? : @tui.Style, current_line? : @tui.Style) -> Unit
 pub fn Editor::height(Self, width~ : Int32, max? : Int32) -> Int32
 pub fn Editor::insert(Self, StringView) -> Unit
 pub fn Editor::is_empty(Self) -> Bool
@@ -40,6 +53,7 @@ pub fn Editor::move_word_right(Self) -> Unit
 pub fn Editor::position(Self) -> (Int32, Int32)
 pub fn Editor::set_text(Self, StringView) -> Unit
 pub fn Editor::text(Self) -> String
+pub fn Editor::version(Self) -> Int32
 
 #derive(@debug.Debug)
 pub struct Layout {

@@ -718,23 +718,27 @@ test "the number column widens with the number of lines" {
 }
 
 ///|
-/// A highlighter for the tests: digits in red, everything else unstyled.
-fn digits_red(line : String) -> Array[@tui.Span] {
+/// Build decorations for the tests: every digit in `text` styled in red.
+fn digits_red(text : String) -> Array[@editor.Decoration] {
   let red = @tui.Style(fg=Basic(Red))
-  let spans = []
-  for c in line {
-    let style = if c >= '0' && c <= '9' { red } else { @tui.Style() }
-    spans.push(@tui.Span(c.to_string(), style~))
+  let out = []
+  for i in 0..<text.length() {
+    let u = text[i].to_int()
+    if u >= '0'.to_int() && u <= '9'.to_int() {
+      out.push(@editor.Decoration(start=i, end=i + 1, style=red))
+    }
   }
-  spans
+  out
 }
 
 ///|
-test "highlight styles each glyph, across wraps and wide graphemes" {
+test "decorations style each glyph across wraps, wide graphemes, and lines" {
   let red = @tui.Style(fg=Basic(Red))
   let editor = @editor.Editor(text="a1你2bcde345\nx9")
+  let syntax = editor.create_decorations()
+  syntax.set(digits_red(editor.text()))
   let frame = @tui.Frame(width=8, height=3)
-  editor.draw(frame, frame.area(), highlight=digits_red)
+  editor.draw(frame, frame.area())
   inspect(
     frame.to_text(),
     content=(
@@ -753,18 +757,20 @@ test "highlight styles each glyph, across wraps and wide graphemes" {
   @debug.assert_eq(frame.style_at(row=1, col=1), @tui.Style())
   @debug.assert_eq(frame.style_at(row=1, col=2), red)
   @debug.assert_eq(frame.style_at(row=1, col=4), red)
-  // The next line is highlighted on its own.
+  // The next line is highlighted by the same document-offset decoration list.
   @debug.assert_eq(frame.style_at(row=2, col=0), @tui.Style())
   @debug.assert_eq(frame.style_at(row=2, col=1), red)
 }
 
 ///|
-test "highlight styles are laid over the editor's own style" {
+test "decorations are laid over the editor's own style" {
   let base = @tui.Style(fg=Basic(White), bg=Basic(Blue))
   let editor = @editor.Editor(text="a1")
+  let syntax = editor.create_decorations()
+  syntax.set(digits_red(editor.text()))
   let frame = @tui.Frame(width=6, height=2)
-  editor.draw(frame, frame.area(), style=base, highlight=digits_red)
-  // Unstyled spans keep the base colors; a span's color replaces only what it
+  editor.draw(frame, frame.area(), style=base)
+  // Unstyled glyphs keep the base colors; a decoration replaces only what it
   // sets, so the background stays.
   @debug.assert_eq(frame.style_at(row=0, col=0), base)
   @debug.assert_eq(
@@ -777,19 +783,85 @@ test "highlight styles are laid over the editor's own style" {
 }
 
 ///|
-test "a highlighter that returns too little leaves the rest unstyled" {
-  let editor = @editor.Editor(text="abcdef")
-  let frame = @tui.Frame(width=10, height=1)
+test "multiple decoration collections layer in creation order and clear independently" {
+  let fg_red = @tui.Style(fg=Basic(Red))
+  let bg_yellow = @tui.Style(bg=Basic(Yellow))
+  let fg_green = @tui.Style(fg=Basic(Green))
+  let editor = @editor.Editor(text="ab\ncd")
+  let syntax = editor.create_decorations()
+  let search = editor.create_decorations()
+  // A single decoration can span across a newline.
+  syntax.set([@editor.Decoration(start=1, end=4, style=fg_red)])
+  search.set([
+    @editor.Decoration(start=0, end=2, style=bg_yellow),
+    @editor.Decoration(start=3, end=4, style=fg_green),
+  ])
+  let frame = @tui.Frame(width=6, height=2)
+  editor.draw(frame, frame.area())
+  // Row 0: "a" gets search bg, "b" gets syntax fg + search bg.
+  @debug.assert_eq(frame.style_at(row=0, col=0), bg_yellow)
+  @debug.assert_eq(
+    frame.style_at(row=0, col=1),
+    @tui.Style(fg=Basic(Red), bg=Basic(Yellow)),
+  )
+  // Row 1: "c" gets syntax fg from cross-line decoration, "c" is at UTF-16 offset 3 so search overrides fg to green.
+  @debug.assert_eq(frame.style_at(row=1, col=0), fg_green)
+  @debug.assert_eq(frame.style_at(row=1, col=1), @tui.Style())
+  // Clearing search leaves syntax intact.
+  search.clear()
+  let after_clear = @tui.Frame(width=6, height=2)
+  editor.draw(after_clear, after_clear.area())
+  @debug.assert_eq(after_clear.style_at(row=0, col=0), @tui.Style())
+  @debug.assert_eq(after_clear.style_at(row=0, col=1), fg_red)
+  @debug.assert_eq(after_clear.style_at(row=1, col=0), fg_red)
+}
+
+///|
+test "edits shift decoration ranges and increment version, set_text clears them" {
   let red = @tui.Style(fg=Basic(Red))
-  editor.draw(frame, frame.area(), highlight=_ => [@tui.Span("ab", style=red)])
-  @debug.assert_eq(frame.style_at(row=0, col=1), red)
-  @debug.assert_eq(frame.style_at(row=0, col=2), @tui.Style())
+  let editor = @editor.Editor(text="let x = 1")
+  let v0 = editor.version()
+  let syntax = editor.create_decorations()
+  // "let" is 0..<3, "1" is 8..<9.
+  syntax.set([
+    @editor.Decoration(start=0, end=3, style=red),
+    @editor.Decoration(start=8, end=9, style=red),
+  ])
+  // Moving the cursor does not bump version.
+  editor.move_to_start()
+  @debug.assert_eq(editor.version(), v0)
+  // Inserting two spaces at the start shifts both decorations right by 2.
+  editor.insert("  ")
+  assert_true(editor.version() > v0)
+  let frame = @tui.Frame(width=12, height=1)
+  editor.draw(frame, frame.area())
+  inspect(frame.to_text(), content="  let x = 1")
+  @debug.assert_eq(frame.style_at(row=0, col=0), @tui.Style())
+  @debug.assert_eq(frame.style_at(row=0, col=2), red)
+  @debug.assert_eq(frame.style_at(row=0, col=4), red)
   @debug.assert_eq(frame.style_at(row=0, col=5), @tui.Style())
-  // No spans at all is the same as no highlighting.
-  let plain = @tui.Frame(width=10, height=1)
-  editor.draw(plain, plain.area(), highlight=_ => [])
-  inspect(plain.to_text(), content="abcdef")
-  @debug.assert_eq(plain.style_at(row=0, col=0), @tui.Style())
+  @debug.assert_eq(frame.style_at(row=0, col=10), red)
+  // Inserting right at the end of "let" (col 5) does not extend "let"'s style.
+  ignore(editor.move_right())
+  ignore(editor.move_right())
+  ignore(editor.move_right())
+  editor.insert("!")
+  let after_end_insert = @tui.Frame(width=14, height=1)
+  editor.draw(after_end_insert, after_end_insert.area())
+  inspect(after_end_insert.to_text(), content="  let! x = 1")
+  @debug.assert_eq(after_end_insert.style_at(row=0, col=4), red)
+  @debug.assert_eq(after_end_insert.style_at(row=0, col=5), @tui.Style())
+  @debug.assert_eq(after_end_insert.style_at(row=0, col=11), red)
+  // set_text clears all layers while keeping the collection usable.
+  editor.set_text("ab")
+  let cleared = @tui.Frame(width=6, height=1)
+  editor.draw(cleared, cleared.area())
+  @debug.assert_eq(cleared.style_at(row=0, col=0), @tui.Style())
+  syntax.set([@editor.Decoration(start=0, end=1, style=red)])
+  let reattached = @tui.Frame(width=6, height=1)
+  editor.draw(reattached, reattached.area())
+  @debug.assert_eq(reattached.style_at(row=0, col=0), red)
+  @debug.assert_eq(reattached.style_at(row=0, col=1), @tui.Style())
 }
 
 ///|

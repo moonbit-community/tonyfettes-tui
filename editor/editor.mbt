@@ -1,4 +1,95 @@
 ///|
+/// A style overlay on a UTF-16 code-unit range `start..<end` of
+/// `Editor::text()`.
+#derive(Eq, Debug)
+pub struct Decoration {
+  start : Int32
+  end : Int32
+  style : @tui.Style
+}
+
+///|
+/// Build a decoration covering UTF-16 code units `start..<end` of the editor's
+/// text.
+pub fn Decoration::Decoration(
+  start~ : Int32,
+  end~ : Int32,
+  style~ : @tui.Style,
+) -> Decoration {
+  { start, end, style, }
+}
+
+///|
+/// A managed layer of decorations attached to an `Editor`, created with
+/// `Editor::create_decorations`.
+///
+/// Later collections paint over earlier ones, so a search-match layer created
+/// after a syntax-highlight layer always sits on top. Edits shift decoration
+/// ranges automatically; `Editor::set_text` and `Editor::clear` clear every
+/// collection while keeping the handles valid.
+struct Decorations {
+  mut items : Array[Decoration]
+}
+
+///|
+/// Replace all decorations in this collection. Empty or inverted ranges
+/// (`start >= end`) are ignored.
+pub fn Decorations::set(
+  self : Decorations,
+  decorations : ArrayView[Decoration],
+) -> Unit {
+  let valid : Array[Decoration] = []
+  for decoration in decorations {
+    if decoration.start < decoration.end {
+      valid.push(decoration)
+    }
+  }
+  self.items = valid
+}
+
+///|
+/// Remove all decorations in this collection.
+pub fn Decorations::clear(self : Decorations) -> Unit {
+  self.items = []
+}
+
+///|
+/// Adjust a decoration layer's UTF-16 ranges after replacing
+/// `edit_from..<edit_to` with `inserted_len` code units.
+fn shift_decorations(
+  layer : Decorations,
+  edit_from : Int32,
+  edit_to : Int32,
+  inserted_len : Int32,
+) -> Unit {
+  if layer.items.is_empty() {
+    return
+  }
+  let delta = inserted_len - (edit_to - edit_from)
+  let next : Array[Decoration] = []
+  for item in layer.items {
+    let start = if item.start >= edit_to {
+      item.start + delta
+    } else if item.start > edit_from {
+      edit_from + inserted_len
+    } else {
+      item.start
+    }
+    let end = if item.end <= edit_from {
+      item.end
+    } else if item.end >= edit_to {
+      item.end + delta
+    } else {
+      edit_from
+    }
+    if start < end {
+      next.push({ start, end, style: item.style, })
+    }
+  }
+  layer.items = next
+}
+
+///|
 /// A multi-line text editor: the text being edited and the cursor in it.
 ///
 /// Keep one `Editor` in your state per input box. Draw it with `draw`, pass
@@ -25,6 +116,11 @@ struct Editor {
   mut top : Int32
   // Where the text was last drawn, which is what mouse coordinates refer to.
   mut area : @tui.Rect
+  // Incremented whenever the text changes, so callers can cache derived data
+  // such as syntax highlights.
+  mut version : Int32
+  // Decoration layers in bottom-to-top paint order.
+  decorations : Array[Decorations]
 }
 
 ///|
@@ -84,7 +180,26 @@ pub fn Editor::Editor(text~ : StringView = "") -> Editor {
     width: 0,
     top: 0,
     area: Rect(row=0, col=0, width=0, height=0),
+    version: 0,
+    decorations: [],
   }
+}
+
+///|
+/// Create a decoration layer attached to this editor. Later layers paint over
+/// earlier ones.
+pub fn Editor::create_decorations(self : Editor) -> Decorations {
+  let layer = Decorations::{ items: [], }
+  self.decorations.push(layer)
+  layer
+}
+
+///|
+/// Monotonically increasing revision of the editor's text. Changes on every
+/// edit, `set_text`, or `clear`, so callers can skip recomputing highlights
+/// when only the cursor or scroll position moved.
+pub fn Editor::version(self : Editor) -> Int32 {
+  self.version
 }
 
 ///|
@@ -110,6 +225,10 @@ pub fn Editor::set_text(self : Editor, text : StringView) -> Unit {
   self.cursor = self.glyphs.length()
   self.goal = None
   self.top = 0
+  self.version += 1
+  for layer in self.decorations {
+    layer.clear()
+  }
 }
 
 ///|
@@ -184,9 +303,27 @@ fn Editor::splice(
       length += glyphs[index].text.length()
       index += 1
     }
+    let has_decorations = self.decorations
+      .iter()
+      .any(layer => !layer.items.is_empty())
+    if has_decorations {
+      let mut edit_from = 0
+      for glyph in self.glyphs[:from] {
+        edit_from += glyph.text.length()
+      }
+      let mut deleted_len = 0
+      for glyph in self.glyphs[from:to] {
+        deleted_len += glyph.text.length()
+      }
+      let edit_to = edit_from + deleted_len
+      for layer in self.decorations {
+        shift_decorations(layer, edit_from, edit_to, text.length())
+      }
+    }
     self.glyphs = [..self.glyphs[:start], ..glyphs, ..self.glyphs[end:]]
     self.cursor = start + index
     self.goal = None
+    self.version += 1
     break
   }
 }
@@ -639,47 +776,64 @@ fn merge(base : @tui.Style, over : @tui.Style) -> @tui.Style {
 }
 
 ///|
-/// The style `highlight` gives each glyph of the line that row `index`
-/// belongs to, together with the glyph index where that line starts.
-///
-/// `highlight` sees the line's text and returns it cut into styled spans. The
-/// spans are matched to glyphs by length, so they should add up to the same
-/// text; glyphs past the end of the spans get no style.
-fn Editor::line_styles(
-  self : Editor,
-  rows : Array[Row],
-  index : Int32,
-  highlight : (String) -> Array[@tui.Span],
-) -> (Int32, Array[@tui.Style]) {
-  let mut first = index
-  while !rows[first].first {
-    first -= 1
-  }
-  let mut last = index
-  while last + 1 < rows.length() && !rows[last + 1].first {
-    last += 1
-  }
-  let start = rows[first].start
-  let end = rows[last].end
-  let text = StringBuilder()
-  for glyph in self.glyphs[start:end] {
-    text.write_string(glyph.text)
-  }
-  let spans = highlight(text.to_string())
-  let styles = []
-  // `span` is the span the next glyph falls in; `left` is how much of that
-  // span's text is still ahead of the glyph.
-  let mut span = 0
-  let mut left = if spans.length() > 0 { spans[0].text.length() } else { 0 }
-  for glyph in self.glyphs[start:end] {
-    while left <= 0 && span + 1 < spans.length() {
-      span += 1
-      left += spans[span].text.length()
+/// First index `i` in `0..<count` whose glyph ends after `offset`
+/// (`starts[i + 1] > offset`), or `count` if none.
+fn first_glyph_after(
+  starts : Array[Int32],
+  count : Int32,
+  offset : Int32,
+) -> Int32 {
+  let mut lo = 0
+  let mut hi = count
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2
+    if starts[mid + 1] <= offset {
+      lo = mid + 1
+    } else {
+      hi = mid
     }
-    styles.push(if left > 0 { spans[span].style } else { Style() })
-    left -= glyph.text.length()
   }
-  (start, styles)
+  lo
+}
+
+///|
+/// Compute the combined decoration style for every glyph in
+/// `vis_start..<vis_end`, applying layers in creation order.
+fn Editor::visible_styles(
+  self : Editor,
+  vis_start : Int32,
+  vis_end : Int32,
+) -> Array[@tui.Style]? {
+  if !self.decorations.iter().any(layer => !layer.items.is_empty()) {
+    return None
+  }
+  let count = vis_end - vis_start
+  let mut offset = 0
+  for glyph in self.glyphs[:vis_start] {
+    offset += glyph.text.length()
+  }
+  let vis_utf16_start = offset
+  let starts : Array[Int32] = Array(capacity=count + 1)
+  starts.push(offset)
+  for glyph in self.glyphs[vis_start:vis_end] {
+    offset += glyph.text.length()
+    starts.push(offset)
+  }
+  let vis_utf16_end = offset
+  let styles = Array::make(count, @tui.Style())
+  for layer in self.decorations {
+    for item in layer.items {
+      if item.end <= vis_utf16_start || item.start >= vis_utf16_end {
+        continue
+      }
+      let mut g = first_glyph_after(starts, count, item.start)
+      while g < count && starts[g] < item.end {
+        styles[g] = merge(styles[g], item.style)
+        g += 1
+      }
+    }
+  }
+  Some(styles)
 }
 
 ///|
@@ -766,21 +920,19 @@ pub fn Editor::layout(self : Editor, width~ : Int32, height~ : Int32) -> Layout 
 ///
 /// - `style` is the style of the text and of the area behind it.
 /// - `focused=false` draws the text without placing the cursor.
-/// - `highlight` colors the text. It is called with the text of a line and
-///   returns that same text cut into styled spans; it is called again for
-///   every visible line on every draw, so it should be cheap. Its styles are
-///   laid over `style`.
 /// - `line_numbers` shows a column of line numbers in that style on the left.
 ///   Rows that continue a wrapped line have no number.
 /// - `current_line` is laid over `style` on the rows of the line the cursor
 ///   is on, typically to give them a different background.
+///
+/// Any `Decorations` created with `create_decorations` are overlaid in
+/// creation order on top of `style` and `current_line`.
 pub fn Editor::draw(
   self : Editor,
   frame : @tui.Frame,
   area : @tui.Rect,
   style~ : @tui.Style = Style(),
   focused~ : Bool = true,
-  highlight? : (String) -> Array[@tui.Span],
   line_numbers? : @tui.Style,
   current_line? : @tui.Style,
 ) -> Unit {
@@ -807,13 +959,12 @@ pub fn Editor::draw(
   let rows = self.rows(text.width)
   let cursor_row = self.scroll_to_cursor(rows, text.height)
   let cursor_line = rows[cursor_row].line
-  // The styles of the line being drawn, from `highlight`: one per glyph,
-  // starting at glyph `styled_from`. A wrapped line spans several rows, so
-  // they are kept from one row to the next.
-  let mut styled_line = -1
-  let mut styled_from = 0
-  let mut styles : Array[@tui.Style] = []
-  for index in self.top..<(self.top + text.height).min(rows.length()) {
+  let first_row = self.top
+  let last_row = (self.top + text.height).min(rows.length())
+  let vis_start = if first_row < last_row { rows[first_row].start } else { 0 }
+  let vis_end = if first_row < last_row { rows[last_row - 1].end } else { 0 }
+  let styles = self.visible_styles(vis_start, vis_end)
+  for index in first_row..<last_row {
     let row = rows[index]
     let screen_row = text.row + index - self.top
     let row_area = @tui.Rect(
@@ -842,19 +993,13 @@ pub fn Editor::draw(
         align=Right,
       )
     }
-    if highlight is Some(highlight) && row.line != styled_line {
-      let (from, line_styles) = self.line_styles(rows, index, highlight)
-      styled_line = row.line
-      styled_from = from
-      styles = line_styles
-    }
     // Paint the row as runs of glyphs that share a style.
     let paragraph = @tui.Paragraph([])
     let run = StringBuilder()
     let mut run_style = base
     for at in row.start..<row.end {
-      let glyph_style = if highlight is Some(_) {
-        merge(base, styles[at - styled_from])
+      let glyph_style = if styles is Some(styles) {
+        merge(base, styles[at - vis_start])
       } else {
         base
       }

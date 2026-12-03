@@ -242,20 +242,25 @@ The same widget can be dressed up as a code editor. `draw` takes the pieces as
 optional arguments, and `examples/text_editor` uses all of them:
 
 ```moonbit
+// Attach a decoration layer once (later layers paint over earlier ones, e.g.
+// syntax highlighting underneath search matches).
+let syntax = state.editor.create_decorations()
+syntax.set(highlight_moonbit(state.editor.text()))
+
 state.editor.draw(
   frame,
   body,
   style=text_style,                // the text, and the area behind it
-  highlight=highlight_moonbit,     // (String) -> Array[Span], one line at a time
   line_numbers=line_number_style,  // a number column on the left
   current_line=current_line_style, // laid over the cursor's line
 )
 ```
 
-`highlight` is given the text of a line and returns that text cut into styled
-spans; the editor maps the styles onto the wrapped rows. `position()` returns
-the cursor's line and column for a status row, and `mouse(event)` moves the
-cursor to where the left button was pressed.
+Each `Decoration` styles a UTF-16 code-unit range `start..<end` of
+`editor.text()`; edits shift existing ranges automatically, and `version()`
+lets you recompute syntax decorations only when the text changes. `position()`
+returns the cursor's line and column for a status row, and `mouse(event)` moves
+the cursor to where the left button was pressed.
 
 ## What is here
 
@@ -277,11 +282,12 @@ cursor to where the left button was pressed.
   `Screen::set_clipboard`. Each draw is one write, wrapped in a synchronized
   update. Mouse reporting is opt-in.
 - `editor` package: `Editor`, a multi-line text input with `draw`, `key`,
-  `mouse`, `insert`, `text`, `set_text`, `clear`, `height`, `position`, and
-  the individual movement and deletion operations. Drawing can add syntax
-  highlighting, line numbers, and a highlight for the current line; `layout`
-  returns the visible rows and the cursor instead, for an application that
-  draws the text itself.
+  `mouse`, `insert`, `text`, `set_text`, `clear`, `version`, `height`,
+  `position`, `create_decorations`, and the individual movement and deletion
+  operations. Layered `Decoration` / `Decorations` collections support syntax
+  highlighting, search matches, and other overlays on top of line numbers and
+  current-line highlighting; `layout` returns the visible rows and the cursor
+  instead, for an application that draws the text itself.
 
 Run the examples:
 

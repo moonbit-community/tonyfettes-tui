@@ -1,12 +1,8 @@
-// Syntax highlighting for MoonBit source, one line at a time.
-//
-// The editor asks for the styles of a line by handing over its text and
-// expects the same text back, cut into styled spans. MoonBit suits this well:
-// comments run to the end of the line and multi-line strings are written one
-// `#|` line at a time, so no line depends on the ones before it.
+// Syntax highlighting for MoonBit source, emitting UTF-16 offset decorations
+// over the whole document.
 
 ///|
-let keywords : Array[String] = [
+let keywords : Array[StringView] = [
   "and", "as", "async", "break", "catch", "const", "continue", "defer", "derive",
   "else", "enum", "extend", "extern", "fn", "for", "guard", "if", "impl", "in", "is",
   "let", "letrec", "loop", "match", "mut", "nobreak", "noraise", "priv", "pub", "raise",
@@ -15,31 +11,49 @@ let keywords : Array[String] = [
 ]
 
 ///|
-fn is_ident_start(c : Char) -> Bool {
-  c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+fn is_ident_start(u : Int32) -> Bool {
+  u == '_'.to_int() ||
+  (u >= 'a'.to_int() && u <= 'z'.to_int()) ||
+  (u >= 'A'.to_int() && u <= 'Z'.to_int())
 }
 
 ///|
-fn is_digit(c : Char) -> Bool {
-  c >= '0' && c <= '9'
+fn is_digit(u : Int32) -> Bool {
+  u >= '0'.to_int() && u <= '9'.to_int()
 }
 
 ///|
-fn is_ident(c : Char) -> Bool {
-  is_ident_start(c) || is_digit(c)
+fn is_ident(u : Int32) -> Bool {
+  is_ident_start(u) || is_digit(u)
 }
 
 ///|
-/// The characters that make up an operator, highlighted as one run.
-fn is_operator(c : Char) -> Bool {
-  "=<>!+-*/|&%:~?".contains_char(c)
+fn is_operator(u : Int32) -> Bool {
+  u == '='.to_int() ||
+  u == '<'.to_int() ||
+  u == '>'.to_int() ||
+  u == '!'.to_int() ||
+  u == '+'.to_int() ||
+  u == '-'.to_int() ||
+  u == '*'.to_int() ||
+  u == '/'.to_int() ||
+  u == '|'.to_int() ||
+  u == '&'.to_int() ||
+  u == '%'.to_int() ||
+  u == ':'.to_int() ||
+  u == '~'.to_int() ||
+  u == '?'.to_int()
 }
 
 ///|
-/// The index of the first character from `from` on that `keep` rejects.
-fn skip(chars : Array[Char], from : Int32, keep : (Char) -> Bool) -> Int32 {
+fn skip_units(
+  text : String,
+  from : Int32,
+  limit : Int32,
+  keep : (Int32) -> Bool,
+) -> Int32 {
   let mut index = from
-  while index < chars.length() && keep(chars[index]) {
+  while index < limit && keep(text[index].to_int()) {
     index += 1
   }
   index
@@ -49,14 +63,14 @@ fn skip(chars : Array[Char], from : Int32, keep : (Char) -> Bool) -> Int32 {
 /// The index just past the number that starts at `from`. A dot is part of the
 /// number only when a digit follows, so `0..<n` is a number and a range, not
 /// a number that ends in dots.
-fn skip_number(chars : Array[Char], from : Int32) -> Int32 {
+fn skip_number(text : String, from : Int32, limit : Int32) -> Int32 {
   let mut index = from
-  while index < chars.length() {
-    let c = chars[index]
-    let fraction = c == '.' &&
-      index + 1 < chars.length() &&
-      is_digit(chars[index + 1])
-    if !is_ident(c) && !fraction {
+  while index < limit {
+    let u = text[index].to_int()
+    let fraction = u == '.'.to_int() &&
+      index + 1 < limit &&
+      is_digit(text[index + 1].to_int())
+    if !is_ident(u) && !fraction {
       break
     }
     index += 1
@@ -66,98 +80,146 @@ fn skip_number(chars : Array[Char], from : Int32) -> Int32 {
 
 ///|
 /// The index just past the string or character literal that opens at `from`
-/// with `quote`, or the end of the line if it is never closed.
-fn skip_quoted(chars : Array[Char], from : Int32, quote : Char) -> Int32 {
+/// with `quote`, or `limit` if it is never closed on the line.
+fn skip_quoted(
+  text : String,
+  from : Int32,
+  limit : Int32,
+  quote : Int32,
+) -> Int32 {
   let mut index = from + 1
-  while index < chars.length() {
-    if chars[index] == '\\' {
-      index += 2
-    } else if chars[index] == quote {
+  while index < limit {
+    let u = text[index].to_int()
+    if u == '\\'.to_int() {
+      index = (index + 2).min(limit)
+    } else if u == quote {
       return index + 1
     } else {
       index += 1
     }
   }
-  chars.length()
+  limit
 }
 
 ///|
-/// Cut one line of MoonBit into styled spans. The spans add up to exactly the
-/// text of the line.
-fn highlight_moonbit(line : String) -> Array[@tui.Span] {
-  let chars = line.to_array()
-  let spans : Array[@tui.Span] = []
-  let plain = @tui.Style()
-  let mut index = skip(chars, 0, c => c == ' ')
-  if index > 0 {
-    spans.push(Span(String::from_array(chars[:index])))
-  }
+/// Highlight one line `line_start..<line_end` of `text`, appending styled
+/// decorations to `out`.
+fn highlight_moonbit_line(
+  text : String,
+  line_start : Int32,
+  line_end : Int32,
+  out : Array[@editor.Decoration],
+) -> Unit {
+  let mut index = skip_units(text, line_start, line_end, u => u == ' '.to_int())
   // A multi-line string is a run of lines that start with `#|` or `$|`.
-  if index + 1 < chars.length() &&
-    (chars[index] == '#' || chars[index] == '$') &&
-    chars[index + 1] == '|' {
-    spans.push(Span(String::from_array(chars[index:]), style=string_style))
-    return spans
+  if index + 1 < line_end &&
+    (
+      text[index].to_int() == '#'.to_int() ||
+      text[index].to_int() == '$'.to_int()
+    ) &&
+    text[index + 1].to_int() == '|'.to_int() {
+    out.push(@editor.Decoration(start=index, end=line_end, style=string_style))
+    return
   }
-  while index < chars.length() {
-    let c = chars[index]
-    let (end, style) = if c == '/' &&
-      index + 1 < chars.length() &&
-      chars[index + 1] == '/' {
-      (chars.length(), comment_style)
-    } else if c == '"' {
-      (skip_quoted(chars, index, '"'), string_style)
-    } else if c == '\'' {
-      // A character literal is short; a lone quote is not one.
-      let end = skip_quoted(chars, index, '\'')
-      if end - index <= 8 && chars[end - 1] == '\'' && end - index >= 3 {
-        (end, string_style)
-      } else {
-        (index + 1, plain)
-      }
-    } else if is_digit(c) {
-      (skip_number(chars, index), number_style)
-    } else if c == '@' || c == '#' {
-      // `@pkg/path` names a package; `#name` is an attribute.
-      let end = skip(chars, index + 1, c => is_ident(c) || c == '/')
-      (end, if end > index + 1 { package_style } else { operator_style })
-    } else if is_ident_start(c) {
-      let end = skip(chars, index, is_ident)
-      let word = String::from_array(chars[index:end])
-      let after = skip(chars, end, c => c == ' ')
-      let style = if keywords.contains(word) {
-        keyword_style
-      } else if word == "true" || word == "false" {
-        number_style
-      } else if c >= 'A' && c <= 'Z' {
-        type_style
-      } else if after < chars.length() && chars[after] == '(' {
-        function_style
-      } else {
-        plain
-      }
-      (end, style)
-    } else if is_operator(c) {
-      (skip(chars, index, is_operator), operator_style)
-    } else {
-      (index + 1, plain)
+  while index < line_end {
+    let u = text[index].to_int()
+    if u == '/'.to_int() &&
+      index + 1 < line_end &&
+      text[index + 1].to_int() == '/'.to_int() {
+      out.push(
+        @editor.Decoration(start=index, end=line_end, style=comment_style),
+      )
+      return
     }
-    spans.push(Span(String::from_array(chars[index:end]), style~))
-    index = end
+    if u == '"'.to_int() {
+      let end = skip_quoted(text, index, line_end, '"'.to_int())
+      out.push(@editor.Decoration(start=index, end~, style=string_style))
+      index = end
+      continue
+    }
+    if u == '\''.to_int() {
+      // A character literal is short; a lone quote is not one.
+      let end = skip_quoted(text, index, line_end, '\''.to_int())
+      if end - index <= 8 &&
+        end - index >= 3 &&
+        text[end - 1].to_int() == '\''.to_int() {
+        out.push(@editor.Decoration(start=index, end~, style=string_style))
+        index = end
+      } else {
+        index += 1
+      }
+      continue
+    }
+    if is_digit(u) {
+      let end = skip_number(text, index, line_end)
+      out.push(@editor.Decoration(start=index, end~, style=number_style))
+      index = end
+      continue
+    }
+    if u == '@'.to_int() || u == '#'.to_int() {
+      // `@pkg/path` names a package; `#name` is an attribute.
+      let end = skip_units(text, index + 1, line_end, u => {
+        is_ident(u) || u == '/'.to_int()
+      })
+      let style = if end > index + 1 { package_style } else { operator_style }
+      out.push(@editor.Decoration(start=index, end~, style~))
+      index = end
+      continue
+    }
+    if is_ident_start(u) {
+      let end = skip_units(text, index, line_end, is_ident)
+      let word = text[index:end]
+      let after = skip_units(text, end, line_end, u => u == ' '.to_int())
+      let style : @tui.Style? = if keywords.contains(word) {
+        Some(keyword_style)
+      } else if word is ("true" | "false") {
+        Some(number_style)
+      } else if u >= 'A'.to_int() && u <= 'Z'.to_int() {
+        Some(type_style)
+      } else if after < line_end && text[after].to_int() == '('.to_int() {
+        Some(function_style)
+      } else {
+        None
+      }
+      if style is Some(style) {
+        out.push(@editor.Decoration(start=index, end~, style~))
+      }
+      index = end
+      continue
+    }
+    if is_operator(u) {
+      let end = skip_units(text, index, line_end, is_operator)
+      out.push(@editor.Decoration(start=index, end~, style=operator_style))
+      index = end
+      continue
+    }
+    index += 1
   }
-  spans
 }
 
 ///|
-/// The highlighter for a file, chosen by its name, with the language's name
-/// for the status row. `None` for files that are shown as plain text.
-fn language(path : String?) -> (String, (String) -> Array[@tui.Span])? {
-  guard path is Some(path) else { return None }
-  if path.has_suffix(".mbt") ||
-    path.has_suffix(".mbti") ||
-    path.has_suffix(".mbtx") {
-    Some(("MoonBit", highlight_moonbit))
-  } else {
-    None
+/// Highlight a full MoonBit document as UTF-16 offset decorations.
+fn highlight_moonbit(text : String) -> Array[@editor.Decoration] {
+  let out : Array[@editor.Decoration] = []
+  let len = text.length()
+  let mut line_start = 0
+  let mut i = 0
+  while i < len {
+    if text[i].to_int() == '\n'.to_int() {
+      highlight_moonbit_line(text, line_start, i, out)
+      line_start = i + 1
+    }
+    i += 1
   }
+  highlight_moonbit_line(text, line_start, len, out)
+  out
+}
+
+///|
+/// Whether `path` names a MoonBit source file.
+fn is_moonbit(path : String?) -> Bool {
+  guard path is Some(path) else { return false }
+  path.has_suffix(".mbt") ||
+  path.has_suffix(".mbti") ||
+  path.has_suffix(".mbtx")
 }

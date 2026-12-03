@@ -11,6 +11,10 @@
 ///|
 struct State {
   editor : @editor.Editor
+  // Syntax highlighting layer attached to `editor`, recomputed only when
+  // `editor.version()` advances.
+  syntax : @editor.Decorations
+  mut highlighted_version : Int32
   // The file being edited, if the editor was started with one.
   path : String?
   // The text as it was last read from or written to the file.
@@ -51,14 +55,18 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   ])
   frame.fill(tabs, style=chrome_style)
   frame.paragraph(tabs, tab)
+  // Refresh syntax highlighting only when the buffer text actually changed.
+  let moonbit = is_moonbit(state.path)
+  if moonbit && state.highlighted_version != state.editor.version() {
+    state.syntax.set(highlight_moonbit(state.editor.text()))
+    state.highlighted_version = state.editor.version()
+  }
   // The text. Everything about how it looks is passed to the widget, which
   // does the wrapping, the scrolling and the cursor.
-  let language = language(state.path)
   state.editor.draw(
     frame,
     body,
     style=text_style,
-    highlight?=language.map(language => language.1),
     line_numbers=line_number_style,
     current_line=current_line_style,
   )
@@ -67,9 +75,10 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // terminal it is the path that gets cut.
   let (line, column) = state.editor.position()
   let lines = state.editor.text().split("\n").count()
+  let language_name = if moonbit { "MoonBit" } else { "Plain Text" }
   let right = @tui.Paragraph([
     Span(
-      " \{language.map(language => language.0).unwrap_or("Plain Text")}   Ln \{line + 1}, Col \{column + 1}   \{lines} lines ",
+      " \{language_name}   Ln \{line + 1}, Col \{column + 1}   \{lines} lines ",
       style=status_style,
     ),
   ])
@@ -155,8 +164,12 @@ async fn main {
   } else {
     ""
   }
+  let editor = @editor.Editor(text~)
+  let syntax = editor.create_decorations()
   let state = State::{
-    editor: Editor(text~),
+    editor,
+    syntax,
+    highlighted_version: -1,
     path,
     saved: text,
     message: None,

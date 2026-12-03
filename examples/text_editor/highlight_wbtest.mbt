@@ -1,7 +1,7 @@
 ///|
-/// The spans of `line` as `text:style` pairs, naming each style by what it is
-/// used for.
-fn tokens(line : String) -> String {
+/// The decorations of `text` as `slice:style` pairs, naming each style by what
+/// it is used for.
+fn tokens(text : String) -> String {
   let names = [
     (comment_style, "comment"),
     (keyword_style, "keyword"),
@@ -13,15 +13,15 @@ fn tokens(line : String) -> String {
     (operator_style, "operator"),
   ]
   let parts = []
-  for span in highlight_moonbit(line) {
+  for decoration in highlight_moonbit(text) {
     let mut name = "plain"
     for pair in names {
-      if pair.0 == span.style {
+      if pair.0 == decoration.style {
         name = pair.1
       }
     }
     if name != "plain" {
-      parts.push("\{span.text}:\{name}")
+      parts.push("\{text[decoration.start:decoration.end]}:\{name}")
     }
   }
   parts.join(" ")
@@ -77,28 +77,38 @@ test "moonbit tokens" {
       #|for:keyword in:keyword 0:number <:operator 0x1f:number +=:operator 1.5:number
     ),
   )
+  // Multi-line document highlighting preserves offsets across newlines.
+  inspect(
+    tokens("let x = 1\n// hi\nfn f() {}"),
+    content=(
+      #|let:keyword =:operator 1:number // hi:comment fn:keyword f:function
+    ),
+  )
 }
 
 ///|
-test "the spans always add up to the line" {
-  let lines = [
+test "decorations are in-bounds and non-overlapping" {
+  let samples = [
     "", "   ", "fn main {", "  \"unterminated", "  'x", "let s = \"a\\\"b\" + 'c'",
     "你好 // 中文注释", "@pkg/path.f(x~, y?=1)", "a=>b->c::d", "#|", "$|x",
-    "@ # '",
+    "@ # '", "let a = 1\nlet b = \"你好\"\n// end",
   ]
-  for line in lines {
-    let joined = StringBuilder()
-    for span in highlight_moonbit(line) {
-      joined.write_string(span.text)
+  for text in samples {
+    let mut prev_end = 0
+    for decoration in highlight_moonbit(text) {
+      assert_true(decoration.start >= prev_end)
+      assert_true(decoration.start < decoration.end)
+      assert_true(decoration.end <= text.length())
+      prev_end = decoration.end
     }
-    @debug.assert_eq(joined.to_string(), line)
   }
 }
 
 ///|
-test "the language is chosen by file name" {
-  assert_true(language(Some("a/b.mbt")) is Some(("MoonBit", _)))
-  assert_true(language(Some("pkg.generated.mbti")) is Some(_))
-  assert_true(language(Some("notes.txt")) is None)
-  assert_true(language(None) is None)
+test "moonbit file detection" {
+  assert_true(is_moonbit(Some("a/b.mbt")))
+  assert_true(is_moonbit(Some("pkg.generated.mbti")))
+  assert_true(is_moonbit(Some("script.mbtx")))
+  assert_true(!is_moonbit(Some("notes.txt")))
+  assert_true(!is_moonbit(None))
 }
