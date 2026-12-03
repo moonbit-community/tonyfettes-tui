@@ -1,0 +1,8 @@
+import {
+  "moonbit-community/unicode-data" @ucd,
+  "moonbit-community/unicode-segmentation" @segmentation,
+}
+
+import {
+  "moonbitlang/core/debug",
+} for "test"

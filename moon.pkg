@@ -4,7 +4,7 @@ import {
   "moonbitlang/async/process",
   "moonbitlang/core/debug",
   "moonbitlang/core/env",
-  "moonbit-community/displaytext",
+  "moonbit-community/tui/internal/text",
   "moonbit-community/tty",
   "moonbit-community/tty/color",
   "moonbit-community/tty/input",

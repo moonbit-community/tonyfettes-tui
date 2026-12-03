@@ -66,17 +66,8 @@ fn glyphs_of(text : String) -> Array[Glyph] {
     if index > 0 {
       glyphs.push(newline)
     }
-    let display = @displaytext.DisplayText(part.to_owned())
-    let mut position = display.start()
-    while display.next(position) is Some(next) {
-      let grapheme = display.view(position, next).to_owned()
-      position = next
-      // Measuring through `Line` keeps the editor's idea of a glyph's width
-      // the same as the frame's.
-      glyphs.push({
-        text: grapheme,
-        width: @tui.Line::from_text(grapheme).width(),
-      })
+    for cluster in @text.clusters(part) {
+      glyphs.push({ text: cluster.text.to_owned(), width: cluster.width, })
     }
   }
   glyphs
@@ -137,10 +128,11 @@ const Context : Int32 = 8
 /// put the cursor after it.
 ///
 /// What counts as one glyph depends on its neighbours: a combining mark joins
-/// the letter before it, and some letters join into a ligature. So the text
-/// around the change is cut into glyphs again, and the cursor is placed by
-/// counting characters rather than glyphs. If that count falls inside a glyph
-/// that formed across the edit, the cursor goes before that glyph.
+/// the letter before it, and regional indicators or ZWJ sequences join into one
+/// cluster. So the text around the change is cut into glyphs again, and the
+/// cursor is placed by counting characters rather than glyphs. If that count
+/// falls inside a glyph that formed across the edit, the cursor goes before
+/// that glyph.
 ///
 /// Cutting a whole line again would make every keystroke cost as much as the
 /// line is long. Instead a window of a few glyphs on each side of the change

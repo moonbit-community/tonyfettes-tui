@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/tui/internal/text"
+
+import {
+  "moonbit-community/unicode-segmentation",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn clusters(StringView, cjk? : Bool) -> Clusters
+
+pub fn grapheme_width(StringView, cjk? : Bool) -> Int32
+
+pub fn is_control(StringView) -> Bool
+
+pub fn width(StringView, cjk? : Bool) -> Int32
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Cluster {
+  text : StringView
+  width : Int32
+}
+pub fn Cluster::is_control(Self) -> Bool
+
+type Clusters
+pub fn Clusters::iter(Self) -> Iter[Cluster]
+pub fn Clusters::line_break(Self) -> @unicode-segmentation.BreakOpportunity
+pub fn Clusters::next(Self) -> Cluster?
+
+// Type aliases
+
+// Traits

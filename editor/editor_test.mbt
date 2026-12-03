@@ -948,29 +948,30 @@ test "a combining mark typed after a letter joins it" {
 
 ///|
 test "the cursor stays out of a glyph that forms across an insertion" {
-  // "ل" then "ا" join into the lam-alef ligature, one glyph one column wide.
-  // Inserting "ا" after "ل" in "لx" leaves the cursor after the ligature.
-  let after = @editor.Editor(text="\u{644}x")
+  // "e" then combining acute join into one grapheme cluster, one column wide.
+  // Inserting the combining mark after "e" in "ex" leaves the cursor after the
+  // cluster.
+  let after = @editor.Editor(text="ex")
   after.move_left()
-  after.insert("\u{627}")
-  inspect(after.text(), content="\u{644}\u{627}x")
+  after.insert("\u{301}")
+  inspect(after.text(), content="e\u{301}x")
   @debug.assert_eq(after.position(), (0, 1))
-  // Inserting "ل" before "ا" forms the same ligature around the cursor, which
-  // cannot sit inside it and goes before it.
-  let before = @editor.Editor(text="\u{627}x")
+  // Inserting "e" before the combining mark forms the same cluster around the
+  // cursor, which cannot sit inside it and goes before it.
+  let before = @editor.Editor(text="\u{301}x")
   before.move_home()
-  before.insert("\u{644}")
-  inspect(before.text(), content="\u{644}\u{627}x")
+  before.insert("e")
+  inspect(before.text(), content="e\u{301}x")
   @debug.assert_eq(before.position(), (0, 0))
 }
 
 ///|
 test "joining lines can join glyphs across the old line break" {
-  let editor = @editor.Editor(text="\u{644}\n\u{627}")
+  let editor = @editor.Editor(text="e\n\u{301}")
   editor.move_to_start()
   editor.move_end()
   editor.delete_after()
-  inspect(editor.text(), content="\u{644}\u{627}")
+  inspect(editor.text(), content="e\u{301}")
   @debug.assert_eq(editor.position(), (0, 0))
   // One glyph is left, so one step reaches the end.
   editor.move_right()

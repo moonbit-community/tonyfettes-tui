@@ -7,33 +7,17 @@ priv struct Glyph {
 }
 
 ///|
-/// Whether a grapheme contains a C0 or C1 control character. Such text must
-/// never reach the terminal as cell content: it would be interpreted as a
-/// control sequence instead of being displayed.
-fn is_control(grapheme : StringView) -> Bool {
-  for c in grapheme {
-    let code = c.to_int()
-    if code < 0x20 || (code >= 0x7f && code < 0xa0) {
-      return true
-    }
-  }
-  false
-}
-
-///|
 /// Append the displayable graphemes of `text` to `glyphs`. Control characters,
 /// including tab and newline, and zero-width graphemes are left out, so
 /// measuring and painting always agree on what a text occupies.
 fn push_glyphs(glyphs : Array[Glyph], text : StringView, style : Style) -> Unit {
-  let display = @displaytext.DisplayText(text.to_owned())
-  let mut position = display.start()
-  while display.next(position) is Some(next) {
-    let grapheme = display.view(position, next)
-    let width = display.display_position(next).column() -
-      display.display_position(position).column()
-    position = next
-    if width > 0 && !is_control(grapheme) {
-      glyphs.push({ text: grapheme.to_owned(), width, style, })
+  for cluster in @text.clusters(text) {
+    if cluster.width > 0 && !cluster.is_control() {
+      glyphs.push({
+        text: cluster.text.to_owned(),
+        width: cluster.width,
+        style,
+      })
     }
   }
 }
@@ -121,8 +105,8 @@ fn Line::from_glyphs(glyphs : ArrayView[Glyph], soft_break? : String) -> Line {
 /// count as two.
 pub fn Line::width(self : Line) -> Int32 {
   let mut width = 0
-  for glyph in self.glyphs() {
-    width += glyph.width
+  for span in self.spans {
+    width += @text.width(span.text)
   }
   width
 }

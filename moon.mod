@@ -3,10 +3,10 @@ name = "moonbit-community/tui"
 version = "0.1.0"
 
 import {
-  "moonbit-community/displaytext@0.1.5",
   "moonbit-community/tty@0.8.0",
   "moonbitlang/async@0.22.7",
-  "kawaz/grapheme@0.10.4",
+  "moonbit-community/unicode-segmentation@0.8.1",
+  "moonbit-community/unicode-data@0.8.1",
 }
 
 readme = "README.md"
