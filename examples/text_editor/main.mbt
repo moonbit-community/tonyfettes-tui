@@ -1,6 +1,6 @@
-// A small text file editor: one `Editor` filling the screen between a tab bar
-// and a status row, with line numbers, syntax highlighting for MoonBit, and
-// the mouse.
+// A small text file editor: one `TextArea` filling the screen between a tab
+// bar and a status row, with line numbers, syntax highlighting for MoonBit,
+// and the mouse.
 //
 //   moon run examples/text_editor -- examples/text_editor/main.mbt
 //
@@ -10,10 +10,10 @@
 
 ///|
 struct State {
-  editor : @editor.Editor
+  editor : @textarea.TextArea
   // Syntax highlighting layer attached to `editor`, recomputed only when
   // `editor.version()` advances.
-  syntax : @editor.Decorations
+  syntax : @textarea.Decorations
   mut highlighted_version : Int32
   // The file being edited, if the editor was started with one.
   path : String?
@@ -73,12 +73,12 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // The status row: what is open on the left, where the cursor is on the
   // right. The right side takes the columns it needs first, so on a narrow
   // terminal it is the path that gets cut.
-  let (line, column) = state.editor.position()
-  let lines = state.editor.text().split("\n").count()
+  let pos = state.editor.position()
+  let lines = state.editor.line_count()
   let language_name = if moonbit { "MoonBit" } else { "Plain Text" }
   let right = @tui.Paragraph([
     Span(
-      " \{language_name}   Ln \{line + 1}, Col \{column + 1}   \{lines} lines ",
+      " \{language_name}   Ln \{pos.line + 1}, Col \{pos.col + 1}   \{lines} lines ",
       style=status_style,
     ),
   ])
@@ -127,10 +127,10 @@ async fn save(state : State) -> Unit {
 
 ///|
 /// Start a new line with the indentation of the one the cursor is on.
-fn newline_keeping_indent(editor : @editor.Editor) -> Unit {
-  let (line, _) = editor.position()
+fn newline_keeping_indent(editor : @textarea.TextArea) -> Unit {
+  let pos = editor.position()
   let indent = StringBuilder()
-  if editor.text().split("\n").nth(line) is Some(current) {
+  if editor.text().split("\n").nth(pos.line) is Some(current) {
     for c in current {
       if c != ' ' {
         break
@@ -164,7 +164,7 @@ async fn main {
   } else {
     ""
   }
-  let editor = @editor.Editor(text~)
+  let editor = @textarea.TextArea(text~)
   let syntax = editor.create_decorations()
   let state = State::{
     editor,
@@ -181,7 +181,7 @@ async fn main {
     for ;; {
       screen.draw(view(state, screen.size()))
       match screen.read_event() {
-        Input(Key(key)) => {
+        Input(Key(key) as event) => {
           let confirmed = state.confirm_quit
           state.confirm_quit = false
           state.message = None
@@ -200,20 +200,10 @@ async fn main {
             // box it would submit; here it is a line break.
             Enter => newline_keeping_indent(state.editor)
             Tab => state.editor.insert("  ")
-            _ => ignore(state.editor.key(key))
+            _ => ignore(state.editor.input(event))
           }
         }
-        Input(Paste(text)) => state.editor.insert(text)
-        // The wheel moves the cursor a few rows, and the view follows it.
-        Input(Mouse({ kind: Scroll(Up), .. })) =>
-          for _ in 0..<3 {
-            ignore(state.editor.move_up())
-          }
-        Input(Mouse({ kind: Scroll(Down), .. })) =>
-          for _ in 0..<3 {
-            ignore(state.editor.move_down())
-          }
-        Input(Mouse(mouse)) => ignore(state.editor.mouse(mouse))
+        Input(event) => ignore(state.editor.input(event))
         // A resize needs nothing: the next turn draws at the new size.
         _ => ()
       }

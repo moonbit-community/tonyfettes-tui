@@ -1,6 +1,22 @@
 ///|
+/// A cursor position in the text: 0-based `line` and 0-based display column
+/// `col` within that line. Lines are separated by line breaks, however they
+/// wrap.
+#derive(Eq, Debug)
+pub struct Position {
+  line : Int32
+  col : Int32
+}
+
+///|
+/// Build a cursor position at 0-based `line` and display column `col`.
+pub fn Position::Position(line~ : Int32, col~ : Int32) -> Position {
+  { line, col, }
+}
+
+///|
 /// A style overlay on a UTF-16 code-unit range `start..<end` of
-/// `Editor::text()`.
+/// `TextArea::text()`.
 #derive(Eq, Debug)
 pub struct Decoration {
   start : Int32
@@ -9,8 +25,8 @@ pub struct Decoration {
 }
 
 ///|
-/// Build a decoration covering UTF-16 code units `start..<end` of the editor's
-/// text.
+/// Build a decoration covering UTF-16 code units `start..<end` of the text
+/// area's text.
 pub fn Decoration::Decoration(
   start~ : Int32,
   end~ : Int32,
@@ -20,12 +36,12 @@ pub fn Decoration::Decoration(
 }
 
 ///|
-/// A managed layer of decorations attached to an `Editor`, created with
-/// `Editor::create_decorations`.
+/// A managed layer of decorations attached to a `TextArea`, created with
+/// `TextArea::create_decorations`.
 ///
 /// Later collections paint over earlier ones, so a search-match layer created
 /// after a syntax-highlight layer always sits on top. Edits shift decoration
-/// ranges automatically; `Editor::set_text` and `Editor::clear` clear every
+/// ranges automatically; `TextArea::set_text` and `TextArea::clear` clear every
 /// collection while keeping the handles valid.
 struct Decorations {
   mut items : Array[Decoration]
@@ -90,31 +106,40 @@ fn shift_decorations(
 }
 
 ///|
-/// A multi-line text editor: the text being edited and the cursor in it.
+/// A multi-line text input: the text being edited and the cursor in it.
 ///
-/// Keep one `Editor` in your state per input box. Draw it with `draw`, pass
-/// it key events with `key`, and read the result with `text`. Long lines wrap
-/// to the width of the area it is drawn in, and when there are more rows than
-/// the area is tall it scrolls to keep the cursor in view.
+/// Keep one `TextArea` in your state per input box. Draw it with `draw`, pass
+/// it terminal input events with `input`, and read the result with `text`. Long
+/// lines wrap to the width of the area it is drawn in, and when there are more
+/// rows than the area is tall it scrolls to keep the cursor in view.
 ///
-/// The editor does not decide what Enter means: `key` leaves a plain Enter
+/// The text area does not decide what Enter means: `input` leaves a plain Enter
 /// unhandled so the application can submit, and inserts a line break on
 /// Shift+Enter, Alt+Enter, or Ctrl+J.
-struct Editor {
+struct TextArea {
   // The text as graphemes. A line break is a glyph with the text "\n" and no
   // width.
   mut glyphs : Array[Glyph]
+  // Number of logical lines (1 + count of "\n" glyphs).
+  mut lines : Int32
   // The cursor sits before `glyphs[cursor]`; `glyphs.length()` is the end.
   mut cursor : Int32
   // The column vertical movement tries to stay in, kept across consecutive
   // up/down moves so passing through a short row does not lose it.
   mut goal : Int32?
-  // The width of the area the editor was last drawn in, or 0 before the first
+  // The width of the text area it was last drawn in, or 0 before the first
   // draw. Vertical movement needs it to know where rows wrap.
   mut width : Int32
   // The first visible row, when there are more rows than the area is tall.
   mut top : Int32
-  // Where the text was last drawn, which is what mouse coordinates refer to.
+  // Whether `draw` should scroll to keep the cursor row visible. Cleared by
+  // explicit scrolling (`scroll_by` or mouse wheel) and restored on cursor
+  // movement or text edits.
+  mut follow_cursor : Bool
+  // The whole area last passed to `draw` (including any line-number gutter),
+  // which wheel scrolling refers to.
+  mut outer_area : @tui.Rect
+  // Where the text itself was last drawn, which mouse clicks refer to.
   mut area : @tui.Rect
   // Incremented whenever the text changes, so callers can cache derived data
   // such as syntax highlights.
@@ -134,7 +159,11 @@ priv struct Glyph {
 let newline : Glyph = { text: "\n", width: 0, }
 
 ///|
-/// `text` as the editor keeps it: line breaks are "\n", tabs become four
+/// Number of rows scrolled per mouse wheel tick.
+const WheelStep : Int32 = 3
+
+///|
+/// `text` as the text area keeps it: line breaks are "\n", tabs become four
 /// spaces, and other control characters are removed, since they could not be
 /// shown as text.
 fn clean(text : StringView) -> String {
@@ -170,41 +199,57 @@ fn glyphs_of(text : String) -> Array[Glyph] {
 }
 
 ///|
-/// Build an editor holding `text`, with the cursor at the end.
-pub fn Editor::Editor(text~ : StringView = "") -> Editor {
+/// Count newline glyphs in `glyphs`.
+fn count_newlines(glyphs : ArrayView[Glyph]) -> Int32 {
+  let mut count = 0
+  for glyph in glyphs {
+    if glyph.text == "\n" {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
+/// Build a text area holding `text`, with the cursor at the end.
+pub fn TextArea::TextArea(text~ : StringView = "") -> TextArea {
   let glyphs = glyphs_of(clean(text))
+  let empty = @tui.Rect(row=0, col=0, width=0, height=0)
   {
     glyphs,
+    lines: 1 + count_newlines(glyphs),
     cursor: glyphs.length(),
     goal: None,
     width: 0,
     top: 0,
-    area: Rect(row=0, col=0, width=0, height=0),
+    follow_cursor: true,
+    outer_area: empty,
+    area: empty,
     version: 0,
     decorations: [],
   }
 }
 
 ///|
-/// Create a decoration layer attached to this editor. Later layers paint over
-/// earlier ones.
-pub fn Editor::create_decorations(self : Editor) -> Decorations {
+/// Create a decoration layer attached to this text area. Later layers paint
+/// over earlier ones.
+pub fn TextArea::create_decorations(self : TextArea) -> Decorations {
   let layer = Decorations::{ items: [], }
   self.decorations.push(layer)
   layer
 }
 
 ///|
-/// Monotonically increasing revision of the editor's text. Changes on every
-/// edit, `set_text`, or `clear`, so callers can skip recomputing highlights
-/// when only the cursor or scroll position moved.
-pub fn Editor::version(self : Editor) -> Int32 {
+/// Monotonically increasing revision of the text. Changes on every edit,
+/// `set_text`, or `clear`, so callers can skip recomputing highlights when
+/// only the cursor or scroll position moved.
+pub fn TextArea::version(self : TextArea) -> Int32 {
   self.version
 }
 
 ///|
 /// The text being edited. Lines are separated by "\n".
-pub fn Editor::text(self : Editor) -> String {
+pub fn TextArea::text(self : TextArea) -> String {
   let text = StringBuilder()
   for glyph in self.glyphs {
     text.write_string(glyph.text)
@@ -214,17 +259,26 @@ pub fn Editor::text(self : Editor) -> String {
 
 ///|
 /// Whether there is no text.
-pub fn Editor::is_empty(self : Editor) -> Bool {
+pub fn TextArea::is_empty(self : TextArea) -> Bool {
   self.glyphs.is_empty()
 }
 
 ///|
+/// Number of lines in the text (separated by "\n"). Always at least 1.
+pub fn TextArea::line_count(self : TextArea) -> Int32 {
+  self.lines
+}
+
+///|
 /// Replace the text and put the cursor at the end.
-pub fn Editor::set_text(self : Editor, text : StringView) -> Unit {
-  self.glyphs = glyphs_of(clean(text))
+pub fn TextArea::set_text(self : TextArea, text : StringView) -> Unit {
+  let glyphs = glyphs_of(clean(text))
+  self.glyphs = glyphs
+  self.lines = 1 + count_newlines(glyphs)
   self.cursor = self.glyphs.length()
   self.goal = None
   self.top = 0
+  self.follow_cursor = true
   self.version += 1
   for layer in self.decorations {
     layer.clear()
@@ -233,13 +287,13 @@ pub fn Editor::set_text(self : Editor, text : StringView) -> Unit {
 
 ///|
 /// Remove all text.
-pub fn Editor::clear(self : Editor) -> Unit {
+pub fn TextArea::clear(self : TextArea) -> Unit {
   self.set_text("")
 }
 
 ///|
 /// How many glyphs on each side of an edit are cut again with it, to begin
-/// with. See `Editor::splice`.
+/// with. See `TextArea::splice`.
 const Context : Int32 = 8
 
 ///|
@@ -258,8 +312,8 @@ const Context : Int32 = 8
 /// is cut again. The result is used when it leaves the glyphs at both edges of
 /// the window as they were, which means the change did not reach that far;
 /// otherwise the window is widened, up to the whole line.
-fn Editor::splice(
-  self : Editor,
+fn TextArea::splice(
+  self : TextArea,
   from : Int32,
   to : Int32,
   text : String,
@@ -320,9 +374,13 @@ fn Editor::splice(
         shift_decorations(layer, edit_from, edit_to, text.length())
       }
     }
+    self.lines = self.lines -
+      count_newlines(self.glyphs[start:end]) +
+      count_newlines(glyphs)
     self.glyphs = [..self.glyphs[:start], ..glyphs, ..self.glyphs[end:]]
     self.cursor = start + index
     self.goal = None
+    self.follow_cursor = true
     self.version += 1
     break
   }
@@ -331,20 +389,20 @@ fn Editor::splice(
 ///|
 /// Insert `text` at the cursor, as typing or pasting it would. It may contain
 /// line breaks.
-pub fn Editor::insert(self : Editor, text : StringView) -> Unit {
+pub fn TextArea::insert(self : TextArea, text : StringView) -> Unit {
   self.splice(self.cursor, self.cursor, clean(text))
 }
 
 ///|
 /// Remove the glyphs in `from..<to` and leave the cursor where they were.
-fn Editor::remove(self : Editor, from : Int32, to : Int32) -> Unit {
+fn TextArea::remove(self : TextArea, from : Int32, to : Int32) -> Unit {
   self.splice(from, to, "")
 }
 
 ///|
 /// The index where the cursor's line starts: just after the previous line
 /// break, or the start of the text.
-fn Editor::line_start(self : Editor) -> Int32 {
+fn TextArea::line_start(self : TextArea) -> Int32 {
   let mut index = self.cursor
   while index > 0 && self.glyphs[index - 1].text != "\n" {
     index -= 1
@@ -355,7 +413,7 @@ fn Editor::line_start(self : Editor) -> Int32 {
 ///|
 /// The index where the cursor's line ends: at the next line break, or the end
 /// of the text.
-fn Editor::line_end(self : Editor) -> Int32 {
+fn TextArea::line_end(self : TextArea) -> Int32 {
   let mut index = self.cursor
   while index < self.glyphs.length() && self.glyphs[index].text != "\n" {
     index += 1
@@ -382,7 +440,7 @@ fn is_word(grapheme : StringView) -> Bool {
 
 ///|
 /// The index of the start of the word before the cursor.
-fn Editor::word_start(self : Editor) -> Int32 {
+fn TextArea::word_start(self : TextArea) -> Int32 {
   let mut index = self.cursor
   while index > 0 && !is_word(self.glyphs[index - 1].text) {
     index -= 1
@@ -395,7 +453,7 @@ fn Editor::word_start(self : Editor) -> Int32 {
 
 ///|
 /// The index of the end of the word after the cursor.
-fn Editor::word_end(self : Editor) -> Int32 {
+fn TextArea::word_end(self : TextArea) -> Int32 {
   let length = self.glyphs.length()
   let mut index = self.cursor
   while index < length && !is_word(self.glyphs[index].text) {
@@ -408,63 +466,64 @@ fn Editor::word_end(self : Editor) -> Int32 {
 }
 
 ///|
-fn Editor::move_to(self : Editor, index : Int32) -> Unit {
+fn TextArea::move_to(self : TextArea, index : Int32) -> Unit {
   self.cursor = index.clamp(min=0, max=self.glyphs.length())
   self.goal = None
+  self.follow_cursor = true
 }
 
 ///|
 /// Move the cursor one grapheme left.
-pub fn Editor::move_left(self : Editor) -> Unit {
+pub fn TextArea::move_left(self : TextArea) -> Unit {
   self.move_to(self.cursor - 1)
 }
 
 ///|
 /// Move the cursor one grapheme right.
-pub fn Editor::move_right(self : Editor) -> Unit {
+pub fn TextArea::move_right(self : TextArea) -> Unit {
   self.move_to(self.cursor + 1)
 }
 
 ///|
 /// Move the cursor to the start of the word before it.
-pub fn Editor::move_word_left(self : Editor) -> Unit {
+pub fn TextArea::move_word_left(self : TextArea) -> Unit {
   self.move_to(self.word_start())
 }
 
 ///|
 /// Move the cursor to the end of the word after it.
-pub fn Editor::move_word_right(self : Editor) -> Unit {
+pub fn TextArea::move_word_right(self : TextArea) -> Unit {
   self.move_to(self.word_end())
 }
 
 ///|
 /// Move the cursor to the start of its line. A line here is the text between
 /// line breaks, however many rows it wraps to.
-pub fn Editor::move_home(self : Editor) -> Unit {
+pub fn TextArea::move_home(self : TextArea) -> Unit {
   self.move_to(self.line_start())
 }
 
 ///|
 /// Move the cursor to the end of its line.
-pub fn Editor::move_end(self : Editor) -> Unit {
+pub fn TextArea::move_end(self : TextArea) -> Unit {
   self.move_to(self.line_end())
 }
 
 ///|
 /// Move the cursor to the very start of the text.
-pub fn Editor::move_to_start(self : Editor) -> Unit {
+pub fn TextArea::move_to_start(self : TextArea) -> Unit {
   self.move_to(0)
 }
 
 ///|
 /// Move the cursor to the very end of the text.
-pub fn Editor::move_to_end(self : Editor) -> Unit {
+pub fn TextArea::move_to_end(self : TextArea) -> Unit {
   self.move_to(self.glyphs.length())
 }
 
 ///|
 /// Delete the grapheme before the cursor.
-pub fn Editor::delete_before(self : Editor) -> Unit {
+pub fn TextArea::delete_before(self : TextArea) -> Unit {
   if self.cursor > 0 {
     self.remove(self.cursor - 1, self.cursor)
   }
@@ -472,7 +531,7 @@ pub fn Editor::delete_before(self : Editor) -> Unit {
 
 ///|
 /// Delete the grapheme after the cursor.
-pub fn Editor::delete_after(self : Editor) -> Unit {
+pub fn TextArea::delete_after(self : TextArea) -> Unit {
   if self.cursor < self.glyphs.length() {
     self.remove(self.cursor, self.cursor + 1)
   }
@@ -480,20 +539,20 @@ pub fn Editor::delete_after(self : Editor) -> Unit {
 
 ///|
 /// Delete from the start of the word before the cursor up to the cursor.
-pub fn Editor::delete_word_before(self : Editor) -> Unit {
+pub fn TextArea::delete_word_before(self : TextArea) -> Unit {
   self.remove(self.word_start(), self.cursor)
 }
 
 ///|
 /// Delete from the start of the line up to the cursor.
-pub fn Editor::kill_before(self : Editor) -> Unit {
+pub fn TextArea::kill_before(self : TextArea) -> Unit {
   self.remove(self.line_start(), self.cursor)
 }
 
 ///|
 /// Delete from the cursor to the end of the line. At the end of a line it
 /// deletes the line break instead, joining the next line onto this one.
-pub fn Editor::kill_after(self : Editor) -> Unit {
+pub fn TextArea::kill_after(self : TextArea) -> Unit {
   let end = self.line_end()
   if end == self.cursor {
     self.delete_after()
@@ -521,7 +580,7 @@ priv struct Row {
 /// Rows hold one column less than `width`, so the cursor always has a cell to
 /// sit in after the last glyph of a full row. A `width` below one means
 /// unknown: nothing wraps.
-fn Editor::rows(self : Editor, width : Int32) -> Array[Row] {
+fn TextArea::rows(self : TextArea, width : Int32) -> Array[Row] {
   let limit = (width - 1).max(1)
   let rows = []
   let mut start = 0
@@ -552,7 +611,7 @@ fn Editor::rows(self : Editor, width : Int32) -> Array[Row] {
 ///|
 /// The row holding the cursor. Where a line wraps, the same index is the end
 /// of one row and the start of the next; the cursor is shown on the next.
-fn Editor::cursor_row(self : Editor, rows : Array[Row]) -> Int32 {
+fn TextArea::cursor_row(self : TextArea, rows : Array[Row]) -> Int32 {
   let mut row = 0
   for index, candidate in rows {
     if candidate.start <= self.cursor {
@@ -565,7 +624,7 @@ fn Editor::cursor_row(self : Editor, rows : Array[Row]) -> Int32 {
 ///|
 /// The display column of glyph index `index` within the row starting at
 /// `start`.
-fn Editor::column(self : Editor, start : Int32, index : Int32) -> Int32 {
+fn TextArea::column(self : TextArea, start : Int32, index : Int32) -> Int32 {
   let mut column = 0
   for glyph in self.glyphs[start:index] {
     column += glyph.width
@@ -576,8 +635,8 @@ fn Editor::column(self : Editor, start : Int32, index : Int32) -> Int32 {
 ///|
 /// The glyph index in row `target` that is closest to display column
 /// `column` without passing it.
-fn Editor::index_at(
-  self : Editor,
+fn TextArea::index_at(
+  self : TextArea,
   rows : Array[Row],
   target : Int32,
   column : Int32,
@@ -603,7 +662,7 @@ fn Editor::index_at(
 /// Move the cursor `delta` rows down (negative for up), staying as close as it
 /// can to the column it started from. Returns whether it moved; it does not
 /// when that would leave the text.
-fn Editor::move_rows(self : Editor, delta : Int32) -> Bool {
+fn TextArea::move_rows(self : TextArea, delta : Int32) -> Bool {
   let rows = self.rows(self.width)
   let row = self.cursor_row(rows)
   let target = row + delta
@@ -613,61 +672,60 @@ fn Editor::move_rows(self : Editor, delta : Int32) -> Bool {
   let goal = self.goal.unwrap_or(self.column(rows[row].start, self.cursor))
   self.cursor = self.index_at(rows, target, goal)
   self.goal = Some(goal)
+  self.follow_cursor = true
   true
 }
 
 ///|
 /// Move the cursor up one row. Returns `false` when it is already on the first
 /// row, which an application can use to recall history instead.
-pub fn Editor::move_up(self : Editor) -> Bool {
+pub fn TextArea::move_up(self : TextArea) -> Bool {
   self.move_rows(-1)
 }
 
 ///|
 /// Move the cursor down one row. Returns `false` when it is already on the
 /// last row.
-pub fn Editor::move_down(self : Editor) -> Bool {
+pub fn TextArea::move_down(self : TextArea) -> Bool {
   self.move_rows(1)
+}
+
+///|
+/// Scroll the viewport by `delta` rows (negative to scroll up, positive to
+/// scroll down) without moving the cursor. The viewport stays scrolled until
+/// the cursor moves or the text is edited.
+pub fn TextArea::scroll_by(self : TextArea, delta : Int32) -> Unit {
+  if delta == 0 {
+    return
+  }
+  self.follow_cursor = false
+  if self.area.height > 0 {
+    let rows = self.rows(self.width)
+    let max_top = (rows.length() - self.area.height).max(0)
+    self.top = (self.top + delta).clamp(min=0, max=max_top)
+  } else {
+    self.top = (self.top + delta).max(0)
+  }
 }
 
 ///|
 /// Where the cursor is in the text: its 0-based line, and its 0-based column
 /// within that line counted in display columns. Lines here are the ones
 /// separated by line breaks, however they wrap.
-pub fn Editor::position(self : Editor) -> (Int32, Int32) {
+pub fn TextArea::position(self : TextArea) -> Position {
   let mut line = 0
   for glyph in self.glyphs[:self.cursor] {
     if glyph.text == "\n" {
       line += 1
     }
   }
-  (line, self.column(self.line_start(), self.cursor))
-}
-
-///|
-/// Apply a mouse event to the editor and report whether it was used.
-///
-/// Pressing the left button on the text, where it was last drawn, moves the
-/// cursor there. A press below the last row goes to the last row.
-pub fn Editor::mouse(self : Editor, event : @input.MouseEvent) -> Bool {
-  guard event.kind is Press(Left) else { return false }
-  // Mouse events use 1-based terminal coordinates.
-  let row = event.row - 1 - self.area.row
-  let col = event.col - 1 - self.area.col
-  guard row >= 0 && row < self.area.height && col >= 0 && col < self.area.width else {
-    return false
-  }
-  let rows = self.rows(self.width)
-  let target = (self.top + row).min(rows.length() - 1)
-  self.cursor = self.index_at(rows, target, col)
-  self.goal = None
-  true
+  { line, col: self.column(self.line_start(), self.cursor), }
 }
 
 ///|
 /// How many rows the text takes when drawn `width` columns wide, at most
-/// `max`. Use it to size the editor's area before splitting the layout.
-pub fn Editor::height(self : Editor, width~ : Int32, max? : Int32) -> Int32 {
+/// `max`. Use it to size the text area before splitting the layout.
+pub fn TextArea::height(self : TextArea, width~ : Int32, max? : Int32) -> Int32 {
   let rows = self.rows(width).length()
   if max is Some(max) {
     rows.min(max.max(1))
@@ -677,25 +735,53 @@ pub fn Editor::height(self : Editor, width~ : Int32, max? : Int32) -> Int32 {
 }
 
 ///|
-/// Apply a key press to the editor and report whether it was used.
-///
-/// The keys are the usual ones for a terminal input:
-///
-/// - Text is inserted. Shift+Enter, Alt+Enter, and Ctrl+J insert a line break.
-/// - Left/Right or Ctrl+B/Ctrl+F move by one; Alt or Ctrl with Left/Right, or
-///   Alt+B/Alt+F, move by a word.
-/// - Home/End or Ctrl+A/Ctrl+E move to the start or end of the line;
-///   Ctrl+Home/Ctrl+End move to the start or end of the text.
-/// - Up/Down or Ctrl+P/Ctrl+N move between rows.
-/// - Backspace or Ctrl+H, and Delete or Ctrl+D, delete one grapheme.
-/// - Ctrl+W or Alt+Backspace deletes the word before the cursor; Ctrl+U and
-///   Ctrl+K delete to the start or end of the line.
-///
-/// A key is reported unused, with nothing changed, when the editor has no
-/// meaning for it or cannot act on it: a plain Enter, Up on the first row,
-/// Down on the last, and deleting where there is nothing to delete. That
-/// leaves the application free to submit, recall history, or quit.
-pub fn Editor::key(self : Editor, key : @input.KeyEvent) -> Bool {
+/// Apply a mouse event to the text area and report whether it was used.
+fn TextArea::handle_mouse(self : TextArea, event : @input.MouseEvent) -> Bool {
+  // Mouse events use 1-based terminal coordinates.
+  let screen_row = event.row - 1
+  let screen_col = event.col - 1
+  match event.kind {
+    Press(Left) => {
+      let row = screen_row - self.area.row
+      let col = screen_col - self.area.col
+      guard row >= 0 &&
+        row < self.area.height &&
+        col >= 0 &&
+        col < self.area.width else {
+        return false
+      }
+      let rows = self.rows(self.width)
+      let target = (self.top + row).min(rows.length() - 1)
+      self.cursor = self.index_at(rows, target, col)
+      self.goal = None
+      self.follow_cursor = true
+      true
+    }
+    Scroll(Up | Down as direction) => {
+      let row = screen_row - self.outer_area.row
+      let col = screen_col - self.outer_area.col
+      guard row >= 0 &&
+        row < self.outer_area.height &&
+        col >= 0 &&
+        col < self.outer_area.width else {
+        return false
+      }
+      let before = self.top
+      let delta = match direction {
+        Up => -WheelStep
+        Down => WheelStep
+        _ => 0
+      }
+      self.scroll_by(delta)
+      self.top != before
+    }
+    _ => false
+  }
+}
+
+///|
+/// Apply a key press to the text area and report whether it was used.
+fn TextArea::handle_key(self : TextArea, key : @input.KeyEvent) -> Bool {
   if key.kind is Release {
     return false
   }
@@ -762,6 +848,48 @@ pub fn Editor::key(self : Editor, key : @input.KeyEvent) -> Bool {
 }
 
 ///|
+/// Apply a terminal input event (`Key`, `Mouse`, or `Paste`) to the text area
+/// and report whether it was used.
+///
+/// Key bindings are the usual ones for a terminal input:
+///
+/// - Text is inserted. Shift+Enter, Alt+Enter, and Ctrl+J insert a line break.
+/// - Left/Right or Ctrl+B/Ctrl+F move by one; Alt or Ctrl with Left/Right, or
+///   Alt+B/Alt+F, move by a word.
+/// - Home/End or Ctrl+A/Ctrl+E move to the start or end of the line;
+///   Ctrl+Home/Ctrl+End move to the start or end of the text.
+/// - Up/Down or Ctrl+P/Ctrl+N move between rows.
+/// - Backspace or Ctrl+H, and Delete or Ctrl+D, delete one grapheme.
+/// - Ctrl+W or Alt+Backspace deletes the word before the cursor; Ctrl+U and
+///   Ctrl+K delete to the start or end of the line.
+///
+/// Mouse events:
+///
+/// - Pressing the left button on the text, where it was last drawn, moves the
+///   cursor there. A press below the last row goes to the last row.
+/// - Scrolling the wheel up or down over the text area scrolls the viewport
+///   without moving the cursor, reporting `false` when already at the limit.
+///
+/// Paste events insert the pasted text at the cursor.
+///
+/// An event is reported unused, with nothing changed, when the text area has
+/// no meaning for it or cannot act on it: a plain Enter, Up on the first row,
+/// Down on the last, deleting where there is nothing to delete, or mouse
+/// events outside the drawn area. That leaves the application free to submit,
+/// recall history, scroll another region, or quit.
+pub fn TextArea::input(self : TextArea, event : @input.InputEvent) -> Bool {
+  match event {
+    Key(key) => self.handle_key(key)
+    Mouse(mouse) => self.handle_mouse(mouse)
+    Paste(text) => {
+      self.insert(text)
+      true
+    }
+    _ => false
+  }
+}
+
+///|
 /// `over` laid on top of `base`: its colors where it sets them, and its
 /// attributes in addition to the ones `base` has.
 fn merge(base : @tui.Style, over : @tui.Style) -> @tui.Style {
@@ -799,8 +927,8 @@ fn first_glyph_after(
 ///|
 /// Compute the combined decoration style for every glyph in
 /// `vis_start..<vis_end`, applying layers in creation order.
-fn Editor::visible_styles(
-  self : Editor,
+fn TextArea::visible_styles(
+  self : TextArea,
   vis_start : Int32,
   vis_end : Int32,
 ) -> Array[@tui.Style]? {
@@ -849,26 +977,11 @@ fn digits(n : Int32) -> Int32 {
 }
 
 ///|
-/// What a window onto the editor shows, as plain data: for an application that
-/// draws the text itself instead of calling `draw`.
-#derive(Debug)
-pub struct Layout {
-  /// The text of each visible row, top to bottom.
-  rows : Array[String]
-  /// Where the cursor is among `rows`.
-  cursor : @tui.Cursor
-  /// The index of the first visible row among all the rows of the text.
-  top : Int32
-  /// How many rows the whole text takes.
-  total : Int32
-}
-
-///|
 /// Bring the cursor's row into a window `height` rows tall by scrolling just
 /// far enough, without leaving blank rows at the bottom when the text got
 /// shorter. Returns the cursor's row among `rows`.
-fn Editor::scroll_to_cursor(
-  self : Editor,
+fn TextArea::scroll_to_cursor(
+  self : TextArea,
   rows : Array[Row],
   height : Int32,
 ) -> Int32 {
@@ -879,44 +992,13 @@ fn Editor::scroll_to_cursor(
 }
 
 ///|
-/// Lay the text out `width` columns wide and return what a window `height`
-/// rows tall shows of it.
-///
-/// This is `draw` without the drawing. Like `draw`, it scrolls to keep the
-/// cursor in the window and records the width for up and down movement, so
-/// call it with the size the text is really shown at. A `height` below one is
-/// treated as one.
-pub fn Editor::layout(self : Editor, width~ : Int32, height~ : Int32) -> Layout {
-  let height = height.max(1)
-  self.width = width
-  let rows = self.rows(width)
-  let cursor_row = self.scroll_to_cursor(rows, height)
-  let visible = []
-  for index in self.top..<(self.top + height).min(rows.length()) {
-    let text = StringBuilder()
-    for glyph in self.glyphs[rows[index].start:rows[index].end] {
-      text.write_string(glyph.text)
-    }
-    visible.push(text.to_string())
-  }
-  {
-    rows: visible,
-    cursor: Cursor(
-      row=cursor_row - self.top,
-      col=self.column(rows[cursor_row].start, self.cursor),
-    ),
-    top: self.top,
-    total: rows.length(),
-  }
-}
-
-///|
-/// Draw the editor in `area` of `frame`: its text, wrapped to the area's
+/// Draw the text area in `area` of `frame`: its text, wrapped to the area's
 /// width, and the cursor.
 ///
 /// When the text has more rows than the area is tall, the rows around the
-/// cursor are shown. Drawing records where the text is, which is what up and
-/// down movement and `mouse` use.
+/// cursor are shown (unless scrolled away with `scroll_by` or the mouse wheel).
+/// Drawing records where the text is, which is what up and down movement and
+/// mouse events use.
 ///
 /// - `style` is the style of the text and of the area behind it.
 /// - `focused=false` draws the text without placing the cursor.
@@ -927,8 +1009,8 @@ pub fn Editor::layout(self : Editor, width~ : Int32, height~ : Int32) -> Layout 
 ///
 /// Any `Decorations` created with `create_decorations` are overlaid in
 /// creation order on top of `style` and `current_line`.
-pub fn Editor::draw(
-  self : Editor,
+pub fn TextArea::draw(
+  self : TextArea,
   frame : @tui.Frame,
   area : @tui.Rect,
   style~ : @tui.Style = Style(),
@@ -936,18 +1018,13 @@ pub fn Editor::draw(
   line_numbers? : @tui.Style,
   current_line? : @tui.Style,
 ) -> Unit {
-  // The last row's line is the last line, so it gives the widest number.
-  let unwrapped = self.rows(0)
-  let gutter = if line_numbers is Some(_) {
-    digits(unwrapped[unwrapped.length() - 1].line + 1) + 2
-  } else {
-    0
-  }
+  let gutter = if line_numbers is Some(_) { digits(self.lines) + 2 } else { 0 }
   guard @tui.Layout::horizontal([Length(gutter), Fill(1)]).split(area)
     is [numbers, text] else {
     return
   }
   self.width = text.width
+  self.outer_area = area
   self.area = text
   if text.width == 0 || text.height == 0 {
     return
@@ -957,7 +1034,12 @@ pub fn Editor::draw(
     frame.fill(numbers, style=number_style)
   }
   let rows = self.rows(text.width)
-  let cursor_row = self.scroll_to_cursor(rows, text.height)
+  let cursor_row = if self.follow_cursor {
+    self.scroll_to_cursor(rows, text.height)
+  } else {
+    self.top = self.top.clamp(min=0, max=(rows.length() - text.height).max(0))
+    self.cursor_row(rows)
+  }
   let cursor_line = rows[cursor_row].line
   let first_row = self.top
   let last_row = (self.top + text.height).min(rows.length())
@@ -1015,7 +1097,7 @@ pub fn Editor::draw(
     }
     frame.paragraph(row_area, paragraph)
   }
-  if focused {
+  if focused && cursor_row >= first_row && cursor_row < last_row {
     frame.set_cursor(
       text,
       row=cursor_row - self.top,

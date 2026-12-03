@@ -1,6 +1,6 @@
 import {
   "moonbit-community/tui",
-  "moonbit-community/tui/editor",
+  "moonbit-community/tui/textarea",
 }
 
 supported_targets = "native"

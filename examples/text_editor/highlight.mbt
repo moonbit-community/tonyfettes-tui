@@ -108,7 +108,7 @@ fn highlight_moonbit_line(
   text : String,
   line_start : Int32,
   line_end : Int32,
-  out : Array[@editor.Decoration],
+  out : Array[@textarea.Decoration],
 ) -> Unit {
   let mut index = skip_units(text, line_start, line_end, u => u == ' '.to_int())
   // A multi-line string is a run of lines that start with `#|` or `$|`.
@@ -118,7 +118,9 @@ fn highlight_moonbit_line(
       text[index].to_int() == '$'.to_int()
     ) &&
     text[index + 1].to_int() == '|'.to_int() {
-    out.push(@editor.Decoration(start=index, end=line_end, style=string_style))
+    out.push(
+      @textarea.Decoration(start=index, end=line_end, style=string_style),
+    )
     return
   }
   while index < line_end {
@@ -127,13 +129,13 @@ fn highlight_moonbit_line(
       index + 1 < line_end &&
       text[index + 1].to_int() == '/'.to_int() {
       out.push(
-        @editor.Decoration(start=index, end=line_end, style=comment_style),
+        @textarea.Decoration(start=index, end=line_end, style=comment_style),
       )
       return
     }
     if u == '"'.to_int() {
       let end = skip_quoted(text, index, line_end, '"'.to_int())
-      out.push(@editor.Decoration(start=index, end~, style=string_style))
+      out.push(@textarea.Decoration(start=index, end~, style=string_style))
       index = end
       continue
     }
@@ -143,7 +145,7 @@ fn highlight_moonbit_line(
       if end - index <= 8 &&
         end - index >= 3 &&
         text[end - 1].to_int() == '\''.to_int() {
-        out.push(@editor.Decoration(start=index, end~, style=string_style))
+        out.push(@textarea.Decoration(start=index, end~, style=string_style))
         index = end
       } else {
         index += 1
@@ -152,7 +154,7 @@ fn highlight_moonbit_line(
     }
     if is_digit(u) {
       let end = skip_number(text, index, line_end)
-      out.push(@editor.Decoration(start=index, end~, style=number_style))
+      out.push(@textarea.Decoration(start=index, end~, style=number_style))
       index = end
       continue
     }
@@ -162,7 +164,7 @@ fn highlight_moonbit_line(
         is_ident(u) || u == '/'.to_int()
       })
       let style = if end > index + 1 { package_style } else { operator_style }
-      out.push(@editor.Decoration(start=index, end~, style~))
+      out.push(@textarea.Decoration(start=index, end~, style~))
       index = end
       continue
     }
@@ -182,14 +184,14 @@ fn highlight_moonbit_line(
         None
       }
       if style is Some(style) {
-        out.push(@editor.Decoration(start=index, end~, style~))
+        out.push(@textarea.Decoration(start=index, end~, style~))
       }
       index = end
       continue
     }
     if is_operator(u) {
       let end = skip_units(text, index, line_end, is_operator)
-      out.push(@editor.Decoration(start=index, end~, style=operator_style))
+      out.push(@textarea.Decoration(start=index, end~, style=operator_style))
       index = end
       continue
     }
@@ -199,8 +201,8 @@ fn highlight_moonbit_line(
 
 ///|
 /// Highlight a full MoonBit document as UTF-16 offset decorations.
-fn highlight_moonbit(text : String) -> Array[@editor.Decoration] {
-  let out : Array[@editor.Decoration] = []
+fn highlight_moonbit(text : String) -> Array[@textarea.Decoration] {
+  let out : Array[@textarea.Decoration] = []
   let len = text.length()
   let mut line_start = 0
   let mut i = 0

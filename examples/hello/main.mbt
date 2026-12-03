@@ -1,7 +1,7 @@
 ///|
 /// Everything the screen shows is derived from this.
 struct State {
-  editor : @editor.Editor
+  input : @textarea.TextArea
   submitted : Array[String]
   // Where the submitted lines are scrolled to. It follows new lines until the
   // user scrolls up.
@@ -21,15 +21,12 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // The input grows with what is typed, up to four rows. Its height has to be
   // known before the screen is split, so measure it at the width it will get.
   let marker = @tui.Paragraph([Span("> ", style=dim)])
-  let editor_rows = state.editor.height(
-    width=size.width - marker.width(),
-    max=4,
-  )
+  let input_rows = state.input.height(width=size.width - marker.width(), max=4)
   let rows = @tui.Layout::vertical([
     Length(1),
     Length(1),
     Fill(1),
-    Length(editor_rows),
+    Length(input_rows),
     Length(1),
   ])
   guard! rows.split(frame.area()) is [header, _, body, prompt, footer]
@@ -61,9 +58,9 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
     selection=state.selection,
   )
   let columns = @tui.Layout::horizontal([Length(marker.width()), Fill(1)])
-  guard! columns.split(prompt) is [marker_area, editor_area]
+  guard! columns.split(prompt) is [marker_area, input_area]
   frame.paragraph(marker_area, marker)
-  state.editor.draw(frame, editor_area)
+  state.input.draw(frame, input_area)
   // The hint on the right takes its columns first, so the help text is cut
   // off rather than overlapped on a narrow terminal.
   let more = if state.notice != "" {
@@ -93,7 +90,7 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
 async fn main {
   @tui.with_screen(mouse=true, screen => {
     let state = State::{
-      editor: Editor(),
+      input: TextArea(),
       submitted: [],
       scroll: Scroll(stick_to_bottom=true),
       selection: Selection(),
@@ -102,35 +99,49 @@ async fn main {
     for ;; {
       screen.draw(view(state, screen.size()))
       match screen.read_event() {
-        Input(Key(key)) => {
+        Input(Key({ code: Escape, .. })) => break
+        Input(Key({ code: Char('c'), modifiers, .. })) if modifiers.ctrl() =>
+          break
+        Input(Key({ code: PageUp, .. })) => {
           state.notice = ""
-          match key.code {
-            Escape => break
-            Char('c') if key.modifiers.ctrl() => break
-            PageUp => state.scroll.page_up()
-            PageDown => state.scroll.page_down()
-            // Everything else goes to the editor first. It leaves a plain
-            // Enter alone, which is what submits.
-            _ =>
-              if !state.editor.key(key) &&
-                key.code is Enter &&
-                !state.editor.is_empty() {
-                state.submitted.push(state.editor.text())
-                state.editor.clear()
+          state.scroll.page_up()
+        }
+        Input(Key({ code: PageDown, .. })) => {
+          state.notice = ""
+          state.scroll.page_down()
+        }
+        Input(event) => {
+          if event is Key(_) {
+            state.notice = ""
+          }
+          // Everything else goes to the text area first. It leaves a plain
+          // Enter alone, which is what submits, and ignores mouse events
+          // outside its area.
+          if state.input.input(event) {
+            if event is Mouse({ kind: Press(Left), .. }) {
+              state.selection.clear()
+            }
+          } else {
+            match event {
+              Key({ code: Enter, .. }) if !state.input.is_empty() => {
+                state.submitted.push(state.input.text())
+                state.input.clear()
                 state.scroll.to_bottom()
               }
-          }
-        }
-        Input(Paste(text)) => state.editor.insert(text)
-        Input(Mouse({ kind: Scroll(Up), .. })) => state.scroll.scroll_by(-3)
-        Input(Mouse({ kind: Scroll(Down), .. })) => state.scroll.scroll_by(3)
-        Input(Mouse(mouse)) => {
-          state.selection.mouse(mouse)
-          // Copy as soon as the button is released, like a terminal that
-          // copies on select.
-          if mouse.kind is Release(Left) && state.selection.text() is Some(text) {
-            screen.set_clipboard(text)
-            state.notice = "已复制 \{text.char_length()} 个字符"
+              Mouse({ kind: Scroll(Up), .. }) => state.scroll.scroll_by(-3)
+              Mouse({ kind: Scroll(Down), .. }) => state.scroll.scroll_by(3)
+              Mouse(mouse) => {
+                state.selection.mouse(mouse)
+                // Copy as soon as the button is released, like a terminal that
+                // copies on select.
+                if mouse.kind is Release(Left) &&
+                  state.selection.text() is Some(text) {
+                  screen.set_clipboard(text)
+                  state.notice = "已复制 \{text.char_length()} 个字符"
+                }
+              }
+              _ => ()
+            }
           }
         }
         _ => ()

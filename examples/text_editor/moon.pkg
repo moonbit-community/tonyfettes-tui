@@ -2,7 +2,7 @@ import {
   "moonbitlang/async/fs",
   "moonbitlang/core/argparse",
   "moonbit-community/tui",
-  "moonbit-community/tui/editor",
+  "moonbit-community/tui/textarea",
   "moonbit-community/tty/color",
 }
 

@@ -203,40 +203,41 @@ your choice: the snippet copies as soon as the button is released, but
 
 ## Text input
 
-The `moonbit-community/tui/editor` package is a multi-line text editor. It is
+The `moonbit-community/tui/textarea` package is a multi-line text input. It is
 a separate package built only on the public API above, so it is also the
 pattern for writing your own widgets: a value in your state that knows how to
 draw itself into an area and how to take events.
 
 ```moonbit
 // In view. The input grows with its text, so measure it before splitting.
-let rows = state.editor.height(width=size.width - 2, max=4)
+let rows = state.input.height(width=size.width - 2, max=4)
 let layout = @tui.Layout::vertical([Fill(1), Length(rows)])
 guard! layout.split(frame.area()) is [body, input]
 let layout = @tui.Layout::horizontal([Length(2), Fill(1)])
 guard! layout.split(input) is [marker, text]
 frame.paragraph(marker, @tui.Paragraph([Span("> ")]))
-state.editor.draw(frame, text)
+state.input.draw(frame, text)
 
 // In the event loop.
-Input(Key(key)) =>
-  if !state.editor.key(key) && key.code is Enter {
-    submit(state.editor.text())
-    state.editor.clear()
+Input(event) =>
+  if !state.input.input(event) && event is Key({ code: Enter, .. }) {
+    submit(state.input.text())
+    state.input.clear()
   }
-Input(Paste(text)) => state.editor.insert(text)
 ```
 
-`key` applies the usual terminal bindings: arrows, Home/End (with Ctrl, to the
-start or end of the whole text), Backspace and Delete, the Emacs chords
+`input` handles keys, mouse clicks and wheel scrolling, and bracketed paste.
+For keys it applies the usual terminal bindings: arrows, Home/End (with Ctrl,
+to the start or end of the whole text), Backspace and Delete, the Emacs chords
 (Ctrl+A/E/B/F/P/N/H/D/U/K/W), and word movement with Alt or Ctrl. It returns
-whether it used the key. It leaves a plain Enter alone, so the application
+whether it used the event. It leaves a plain Enter alone, so the application
 decides what submitting means; Shift+Enter, Alt+Enter, and Ctrl+J insert a line
 break. Up on the first row and Down on the last are also left alone, which is
 where an application can recall history.
 
 Long lines wrap at the area's width, character by character. When the text has
-more rows than the area, the editor scrolls to keep the cursor in view.
+more rows than the area, the text area scrolls to keep the cursor in view, and
+can be scrolled independently with the mouse wheel or `scroll_by`.
 
 The same widget can be dressed up as a code editor. `draw` takes the pieces as
 optional arguments, and `examples/text_editor` uses all of them:
@@ -244,10 +245,10 @@ optional arguments, and `examples/text_editor` uses all of them:
 ```moonbit
 // Attach a decoration layer once (later layers paint over earlier ones, e.g.
 // syntax highlighting underneath search matches).
-let syntax = state.editor.create_decorations()
-syntax.set(highlight_moonbit(state.editor.text()))
+let syntax = state.input.create_decorations()
+syntax.set(highlight_moonbit(state.input.text()))
 
-state.editor.draw(
+state.input.draw(
   frame,
   body,
   style=text_style,                // the text, and the area behind it
@@ -257,10 +258,10 @@ state.editor.draw(
 ```
 
 Each `Decoration` styles a UTF-16 code-unit range `start..<end` of
-`editor.text()`; edits shift existing ranges automatically, and `version()`
+`textarea.text()`; edits shift existing ranges automatically, and `version()`
 lets you recompute syntax decorations only when the text changes. `position()`
-returns the cursor's line and column for a status row, and `mouse(event)` moves
-the cursor to where the left button was pressed.
+returns the cursor's `Position { line, col }` and `line_count()` the number of
+lines for a status row.
 
 ## What is here
 
@@ -281,13 +282,12 @@ the cursor to where the left button was pressed.
 - `with_screen`, `Screen::size`, `Screen::draw`, `Screen::read_event`,
   `Screen::set_clipboard`. Each draw is one write, wrapped in a synchronized
   update. Mouse reporting is opt-in.
-- `editor` package: `Editor`, a multi-line text input with `draw`, `key`,
-  `mouse`, `insert`, `text`, `set_text`, `clear`, `version`, `height`,
-  `position`, `create_decorations`, and the individual movement and deletion
-  operations. Layered `Decoration` / `Decorations` collections support syntax
-  highlighting, search matches, and other overlays on top of line numbers and
-  current-line highlighting; `layout` returns the visible rows and the cursor
-  instead, for an application that draws the text itself.
+- `textarea` package: `TextArea`, a multi-line text input with `draw`, `input`,
+  `insert`, `text`, `set_text`, `clear`, `version`, `line_count`, `height`,
+  `position`, `scroll_by`, `create_decorations`, and the individual movement
+  and deletion operations. Layered `Decoration` / `Decorations` collections
+  support syntax highlighting, search matches, and other overlays on top of
+  line numbers and current-line highlighting.
 
 Run the examples:
 
@@ -306,7 +306,7 @@ moon run examples/text_editor -- frame.mbt  # a code editor: highlighting, line 
   carry a row and column; matching them to an area is up to you.
 - Keeping the same text in view when a resize re-wraps the lines. A `Scroll`
   counts lines, so the view can shift after the width changes.
-- In the editor: undo, selecting text, word wrapping, and horizontal
+- In the text area: undo, selecting text, word wrapping, and horizontal
   scrolling.
 - Other widgets, such as lists and menus.
 - Padding and borders as part of drawing, and layouts that size a piece from
