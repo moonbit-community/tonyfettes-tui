@@ -167,16 +167,29 @@ const WheelStep : Int32 = 3
 /// spaces, and other control characters are removed, since they could not be
 /// shown as text.
 fn clean(text : StringView) -> String {
-  let text = text
-    .to_owned()
-    .replace_all(old="\r\n", new="\n")
-    .replace_all(old="\r", new="\n")
-    .replace_all(old="\t", new="    ")
   let cleaned = StringBuilder()
-  for c in text {
-    let code = c.to_int()
-    if c == '\n' || !(code < 0x20 || (code >= 0x7f && code < 0xa0)) {
-      cleaned.write_char(c)
+  for rest = text {
+    match rest {
+      ['\r', '\n', .. tail] => {
+        cleaned.write_char('\n')
+        continue tail
+      }
+      ['\r', .. tail] => {
+        cleaned.write_char('\n')
+        continue tail
+      }
+      ['\t', .. tail] => {
+        cleaned.write_string("    ")
+        continue tail
+      }
+      // "\n" is the only control character kept.
+      ['\n' | '\u{20}'..<='\u{7e}' | '\u{a0}'..<='\u{10ffff}' as c, .. tail] => {
+        cleaned.write_char(c)
+        continue tail
+      }
+      // Anything left is an unshowable control character.
+      [_, .. tail] => continue tail
+      [] => break
     }
   }
   cleaned.to_string()
