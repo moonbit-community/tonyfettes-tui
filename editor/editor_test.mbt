@@ -29,16 +29,16 @@ fn key(
   alt~ : Bool = false,
   shift~ : Bool = false,
 ) -> @input.KeyEvent {
-  @input.KeyEvent::new(
+  @input.KeyEvent::KeyEvent(
     code,
-    modifiers=@input.KeyModifiers::new(ctrl~, alt~, shift~),
+    modifiers=@input.KeyModifiers::KeyModifiers(ctrl~, alt~, shift~),
   )
 }
 
 ///|
 /// A key that types `text`.
 fn typed(text : String) -> @input.KeyEvent {
-  @input.KeyEvent::new(Text, text~)
+  @input.KeyEvent::KeyEvent(Text, text~)
 }
 
 ///|
@@ -625,7 +625,7 @@ test "keys the editor has no use for are reported unused" {
   assert_true(!editor.key(key(F1)))
   assert_true(!editor.key(key(Escape)))
   assert_true(
-    !editor.key(@input.KeyEvent::new(Char('a'), kind=Release, text="a")),
+    !editor.key(@input.KeyEvent::KeyEvent(Char('a'), kind=Release, text="a")),
   )
   inspect(
     editor.text(),
@@ -821,7 +821,7 @@ test "current_line styles every row of the cursor's line, full width" {
 ///|
 fn click(row : Int32, col : Int32) -> @input.MouseEvent {
   // Mouse events use 1-based terminal coordinates.
-  @input.MouseEvent::new(Press(Left), row + 1, col + 1)
+  @input.MouseEvent::MouseEvent(Press(Left), row + 1, col + 1)
 }
 
 ///|
@@ -852,9 +852,9 @@ test "clicks outside the text and other mouse events are not used" {
   assert_true(!editor.mouse(click(1, 1)))
   assert_true(!editor.mouse(click(5, 5)))
   assert_true(!editor.mouse(click(1, 14)))
-  assert_true(!editor.mouse(@input.MouseEvent::new(Release(Left), 2, 4)))
-  assert_true(!editor.mouse(@input.MouseEvent::new(Press(Right), 2, 4)))
-  assert_true(!editor.mouse(@input.MouseEvent::new(Scroll(Up), 2, 4)))
+  assert_true(!editor.mouse(@input.MouseEvent::MouseEvent(Release(Left), 2, 4)))
+  assert_true(!editor.mouse(@input.MouseEvent::MouseEvent(Press(Right), 2, 4)))
+  assert_true(!editor.mouse(@input.MouseEvent::MouseEvent(Scroll(Up), 2, 4)))
   @debug.assert_eq(editor.position(), (0, 5))
   // Before the first draw there is nowhere to click.
   assert_true(!@editor.Editor(text="x").mouse(click(0, 0)))

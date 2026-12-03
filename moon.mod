@@ -4,8 +4,8 @@ version = "0.1.0"
 
 import {
   "moonbit-community/displaytext@0.1.5",
-  "moonbit-community/tty@0.5.0",
-  "moonbitlang/async@0.22.4",
+  "moonbit-community/tty@0.8.0",
+  "moonbitlang/async@0.22.7",
   "kawaz/grapheme@0.10.4",
 }
 

@@ -13,4 +13,4 @@ import {
   "moonbitlang/core/debug",
 } for "wbtest"
 
-supported_targets = "native"
+supported_targets = "+wasm+native"

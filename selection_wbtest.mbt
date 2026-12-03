@@ -2,17 +2,17 @@
 /// Mouse events at a 0-based frame cell, like every other coordinate in these
 /// tests. The events themselves are 1-based.
 fn press(row : Int32, col : Int32) -> @input.MouseEvent {
-  @input.MouseEvent::new(Press(Left), row + 1, col + 1)
+  @input.MouseEvent::MouseEvent(Press(Left), row + 1, col + 1)
 }
 
 ///|
 fn drag(row : Int32, col : Int32) -> @input.MouseEvent {
-  @input.MouseEvent::new(Drag(Left), row + 1, col + 1)
+  @input.MouseEvent::MouseEvent(Drag(Left), row + 1, col + 1)
 }
 
 ///|
 fn release(row : Int32, col : Int32) -> @input.MouseEvent {
-  @input.MouseEvent::new(Release(Left), row + 1, col + 1)
+  @input.MouseEvent::MouseEvent(Release(Left), row + 1, col + 1)
 }
 
 ///|
@@ -204,9 +204,9 @@ test "other buttons and the wheel are ignored" {
   ignore(draw(lines, selection))
   selection.mouse(press(1, 3))
   selection.mouse(drag(1, 8))
-  selection.mouse(@input.MouseEvent::new(Scroll(Up), 2, 4))
-  selection.mouse(@input.MouseEvent::new(Drag(Right), 3, 1))
-  selection.mouse(@input.MouseEvent::new(Move, 3, 1))
+  selection.mouse(@input.MouseEvent::MouseEvent(Scroll(Up), 2, 4))
+  selection.mouse(@input.MouseEvent::MouseEvent(Drag(Right), 3, 1))
+  selection.mouse(@input.MouseEvent::MouseEvent(Move, 3, 1))
   inspect(
     selection.text().unwrap_or("(none)"),
     content=(
