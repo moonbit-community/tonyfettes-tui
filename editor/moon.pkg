@@ -1,5 +1,4 @@
 import {
-  "moonbitlang/core/debug",
   "moonbit-community/tui/internal/text",
   "moonbit-community/tty/input",
   "moonbit-community/tui",

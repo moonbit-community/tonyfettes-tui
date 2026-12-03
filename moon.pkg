@@ -2,7 +2,6 @@ import {
   "moonbitlang/async",
   "moonbitlang/async/fs",
   "moonbitlang/async/process",
-  "moonbitlang/core/debug",
   "moonbitlang/core/env",
   "moonbit-community/tui/internal/text",
   "moonbit-community/tty",
