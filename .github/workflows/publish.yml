@@ -14,19 +14,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install audited toolchain channel
+      - name: Install MoonBit
         run: |
-          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- nightly
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- latest
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - name: Validate release
         run: |
           moon version --all
           moon update
           moon check --target native
-          moon test --target native -j 2
+          moon test --target native
+          moon check --target wasm
+          moon test --target wasm
           moon package --list
       - name: Publish
         env:
