@@ -705,6 +705,7 @@ fn digits(n : Int32) -> Int32 {
 ///|
 /// What a window onto the editor shows, as plain data: for an application that
 /// draws the text itself instead of calling `draw`.
+#derive(Debug)
 pub struct Layout {
   /// The text of each visible row, top to bottom.
   rows : Array[String]
@@ -714,7 +715,7 @@ pub struct Layout {
   top : Int32
   /// How many rows the whole text takes.
   total : Int32
-} derive(Debug)
+}
 
 ///|
 /// Bring the cursor's row into a window `height` rows tall by scrolling just

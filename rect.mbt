@@ -1,12 +1,13 @@
 ///|
 /// A rectangular area of a frame: `height` rows starting at `row`, `width`
 /// columns starting at `col`. Rows and columns are 0-based.
+#derive(Eq, Debug)
 pub struct Rect {
   row : Int32
   col : Int32
   width : Int32
   height : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 /// Build an area. A negative width or height becomes zero.

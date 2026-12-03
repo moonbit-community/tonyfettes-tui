@@ -14,13 +14,15 @@ pub async fn[T] with_terminal(mouse? : Bool, async (Terminal) -> T) -> T
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
 pub(all) enum Align {
   Left
   Center
   Right
-} derive(Eq, @debug.Debug)
+}
 pub fn Align::equal(Self, Self) -> Bool
 
+#derive(Eq, @debug.Debug)
 pub(all) enum Constraint {
   Length(Int32)
   Percentage(Int32)
@@ -28,22 +30,24 @@ pub(all) enum Constraint {
   Min(Int32)
   Max(Int32)
   Fill(Int32)
-} derive(Eq, @debug.Debug)
+}
 pub fn Constraint::equal(Self, Self) -> Bool
 
+#derive(Eq, @debug.Debug)
 pub struct Cursor {
   row : Int32
   col : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn Cursor::Cursor(row~ : Int32, col~ : Int32) -> Self
 pub fn Cursor::equal(Self, Self) -> Bool
 
+#derive(Eq, @debug.Debug)
 pub(all) enum Flex {
   Start
   Center
   End
   SpaceBetween
-} derive(Eq, @debug.Debug)
+}
 pub fn Flex::equal(Self, Self) -> Bool
 
 type Frame
@@ -65,7 +69,8 @@ pub fn Layout::horizontal(Array[Constraint], spacing? : Int32, margin? : Int32, 
 pub fn Layout::split(Self, Rect) -> Array[Rect]
 pub fn Layout::vertical(Array[Constraint], spacing? : Int32, margin? : Int32, flex? : Flex) -> Self
 
-type Line derive(@debug.Debug)
+#derive(@debug.Debug)
+type Line
 pub fn Line::Line(Array[Span]) -> Self
 pub fn Line::equal(Self, Self) -> Bool
 pub fn Line::from_text(StringView, style? : Style) -> Self
@@ -74,12 +79,13 @@ pub fn Line::width(Self) -> Int32
 pub fn Line::wrap(Self, Int32) -> Array[Self]
 pub impl Eq for Line
 
+#derive(Eq, @debug.Debug)
 pub struct Rect {
   row : Int32
   col : Int32
   width : Int32
   height : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn Rect::Rect(row~ : Int32, col~ : Int32, width~ : Int32, height~ : Int32) -> Self
 pub fn Rect::equal(Self, Self) -> Bool
 
@@ -99,19 +105,22 @@ pub fn Selection::clear(Self) -> Unit
 pub fn Selection::mouse(Self, @input.MouseEvent) -> Unit
 pub fn Selection::text(Self) -> String?
 
+#derive(Eq, @debug.Debug)
 pub struct Size {
   width : Int32
   height : Int32
-} derive(Eq, @debug.Debug)
+}
 pub fn Size::equal(Self, Self) -> Bool
 
+#derive(Eq, @debug.Debug)
 pub struct Span {
   text : String
   style : Style
-} derive(Eq, @debug.Debug)
+}
 pub fn Span::Span(StringView, style? : Style) -> Self
 pub fn Span::equal(Self, Self) -> Bool
 
+#derive(Eq, @debug.Debug)
 pub struct Style {
   fg : @color.Color
   bg : @color.Color
@@ -119,7 +128,7 @@ pub struct Style {
   italic : Bool
   underline : Bool
   reverse : Bool
-} derive(Eq, @debug.Debug)
+}
 pub fn Style::Style(fg? : @color.Color, bg? : @color.Color, bold? : Bool, italic? : Bool, underline? : Bool, reverse? : Bool) -> Self
 pub fn Style::equal(Self, Self) -> Bool
 

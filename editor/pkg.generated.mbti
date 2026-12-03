@@ -41,12 +41,13 @@ pub fn Editor::position(Self) -> (Int32, Int32)
 pub fn Editor::set_text(Self, StringView) -> Unit
 pub fn Editor::text(Self) -> String
 
+#derive(@debug.Debug)
 pub struct Layout {
   rows : Array[String]
   cursor : @tui.Cursor
   top : Int32
   total : Int32
-} derive(@debug.Debug)
+}
 
 // Type aliases
 

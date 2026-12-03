@@ -1,5 +1,6 @@
 ///|
 /// How a cell is drawn: its colors and text attributes.
+#derive(Eq, Debug)
 pub struct Style {
   fg : @color.Color
   bg : @color.Color
@@ -7,7 +8,7 @@ pub struct Style {
   italic : Bool
   underline : Bool
   reverse : Bool
-} derive(Eq, Debug)
+}
 
 ///|
 /// Build a style. Omitted fields keep the terminal default, so `Style()` is

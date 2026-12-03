@@ -1,9 +1,10 @@
 ///|
 /// The terminal's size in columns and rows.
+#derive(Eq, Debug)
 pub struct Size {
   width : Int32
   height : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 /// A full-screen terminal session.

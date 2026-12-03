@@ -1,5 +1,6 @@
 ///|
 /// How much of the space one piece of a layout takes.
+#derive(Eq, Debug)
 pub(all) enum Constraint {
   /// Exactly this many rows or columns.
   Length(Int32)
@@ -14,11 +15,12 @@ pub(all) enum Constraint {
   /// A share of the space the other pieces leave over, in proportion to its
   /// weight: `Fill(2)` gets twice what `Fill(1)` gets.
   Fill(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
 /// Where the pieces of a layout sit when they do not use all of the space,
 /// which happens only when none of them is a `Fill` or a `Min`.
+#derive(Eq, Debug)
 pub(all) enum Flex {
   /// Together at the start, leaving the space after them.
   Start
@@ -29,7 +31,7 @@ pub(all) enum Flex {
   /// The first at the start, the last at the end, the space shared out between
   /// them.
   SpaceBetween
-} derive(Eq, Debug)
+}
 
 ///|
 priv enum Direction {

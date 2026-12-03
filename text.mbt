@@ -40,10 +40,11 @@ fn push_glyphs(glyphs : Array[Glyph], text : StringView, style : Style) -> Unit 
 
 ///|
 /// A run of text in one style.
+#derive(Eq, Debug)
 pub struct Span {
   text : String
   style : Style
-} derive(Eq, Debug)
+}
 
 ///|
 /// Build a span. Without `style` the text is unstyled.
@@ -58,6 +59,7 @@ pub fn Span::Span(text : StringView, style~ : Style = Style()) -> Span {
 /// needs hand-computed columns. Control characters in the spans, including tab
 /// and newline, are not displayed and take no width: split text into lines and
 /// expand tabs before building a `Line`.
+#derive(Debug)
 struct Line {
   spans : Array[Span]
   // Set on a line that `wrap` cut short: the next line continues the same
@@ -65,7 +67,7 @@ struct Line {
   // Copying a selection uses it to give back the original text instead of
   // putting a line break wherever the text happened to wrap.
   soft_break : String?
-} derive(Debug)
+}
 
 ///|
 /// Build a line from spans, in left-to-right order.

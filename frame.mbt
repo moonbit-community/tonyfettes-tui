@@ -4,21 +4,23 @@
 /// `width` is the number of columns the grapheme occupies. A grapheme wider
 /// than one column is stored in its leftmost cell; the columns it covers to the
 /// right hold continuation cells with `width == 0` and empty text.
+#derive(Eq)
 priv struct Cell {
   text : String
   style : Style
   width : Int32
-} derive(Eq)
+}
 
 ///|
 let blank : Cell = { text: " ", style: Style(), width: 1, }
 
 ///|
 /// Where the cursor is shown in a frame: a 0-based row and column.
+#derive(Eq, Debug)
 pub struct Cursor {
   row : Int32
   col : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 /// A cursor position, for comparing with what `Frame::cursor` returns.
@@ -163,11 +165,12 @@ pub fn Frame::text(
 
 ///|
 /// Where a line sits when it is narrower than its area.
+#derive(Eq, Debug)
 pub(all) enum Align {
   Left
   Center
   Right
-} derive(Eq, Debug)
+}
 
 ///|
 /// Paint `glyphs` on the first row of `area`, aligned and clipped to it.
