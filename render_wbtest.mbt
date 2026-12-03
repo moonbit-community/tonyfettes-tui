@@ -36,7 +36,7 @@ fn ScreenModel::apply(
         self.col = self.grid.paint(
           self.row,
           self.col,
-          Paragraph(Span(text, style=self.pen)).glyphs(),
+          Paragraph([Span(text, style=self.pen)]).glyphs(),
           left=0,
           right=self.grid.width,
         )
@@ -92,7 +92,7 @@ fn put_text(
 ) -> Unit {
   frame.paragraph(
     Rect(row~, col~, width=frame.width - col, height=1),
-    Span(text, style~),
+    Paragraph([Span(text, style~)]),
   )
 }
 

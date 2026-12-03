@@ -192,23 +192,16 @@ fn Frame::paint_line(
 /// at the area's right edge. With `wrap=true`, it wraps to `area.width` columns
 /// across the rows of `area`. `align` places rows narrower than `area`, and
 /// `scroll` and `selection` work just as in `Frame::paragraphs`.
-pub fn[T : ToParagraph] Frame::paragraph(
+pub fn Frame::paragraph(
   self : Frame,
   area : Rect,
-  paragraph : T,
+  paragraph : Paragraph,
   align~ : Align = Left,
   wrap~ : Bool = false,
   scroll? : Scroll,
   selection? : Selection,
 ) -> Unit {
-  self.paragraphs(
-    area,
-    [T::to_paragraph(paragraph)],
-    align~,
-    wrap~,
-    scroll?,
-    selection?,
-  )
+  self.paragraphs(area, [paragraph], align~, wrap~, scroll?, selection?)
 }
 
 ///|

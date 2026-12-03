@@ -35,8 +35,8 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // Two rows at the top; the rest of the screen stays blank.
   let rows = @tui.Layout::vertical([Length(1), Length(1), Fill(1)])
   guard! rows.split(frame.area()) is [count, help, _]
-  frame.paragraph(count, [@tui.Span("count: "), @tui.Span("\{state.count}")])
-  frame.paragraph(help, @tui.Span("space: +1 · Esc: quit", style=dim))
+  frame.paragraph(count, @tui.Paragraph([Span("count: "), Span("\{state.count}")]))
+  frame.paragraph(help, @tui.Paragraph([Span("space: +1 · Esc: quit", style=dim)]))
   frame
 }
 
@@ -116,14 +116,13 @@ guard! columns.split(band) is [dialog]
 
 **Paragraphs** say what goes there. Like HTML `<span>` and `<p>`, a `Span` is
 an inline run of text in one style, and a `Paragraph` is one logical paragraph
-built via `Paragraph(value)` from any `ToParagraph` (`String`, `StringView`,
-`Span`, or `Array[Span]`) and extended with `push_text` or `push_span`. A
-paragraph knows its natural `width()` and its wrapped `height(width~)`, and
-`Frame::paragraph` (which also accepts any `ToParagraph`) / `Frame::paragraphs`
-paint into an area with optional alignment and wrapping.
+built from spans via `Paragraph(spans)` and extended with `push_text` or
+`push_span`. A paragraph knows its natural `width()` and its wrapped
+`height(width~)`, and `Frame::paragraph` / `Frame::paragraphs` paint into an
+area with optional alignment and wrapping.
 
 ```moonbit
-let prompt = @tui.Paragraph([@tui.Span("> ", style=dim), @tui.Span(input)])
+let prompt = @tui.Paragraph([Span("> ", style=dim), Span(input)])
 frame.paragraph(area, prompt)                    // clipped to the area
 frame.paragraph(area, status, align=Right)
 frame.paragraph(body, long_paragraph, wrap=true)
@@ -145,7 +144,7 @@ struct State {
 }
 
 // In view: wrap to the area's width and draw through the scroll position.
-let history = state.log.map(s => @tui.Paragraph(s))
+let history = state.log.map(s => @tui.Paragraph([Span(s)]))
 frame.paragraphs(body, history, wrap=true, scroll=state.scroll)
 
 // In the event loop:
@@ -216,7 +215,7 @@ let layout = @tui.Layout::vertical([Fill(1), Length(rows)])
 guard! layout.split(frame.area()) is [body, input]
 let layout = @tui.Layout::horizontal([Length(2), Fill(1)])
 guard! layout.split(input) is [marker, text]
-frame.paragraph(marker, @tui.Paragraph("> "))
+frame.paragraph(marker, @tui.Paragraph([Span("> ")]))
 state.editor.draw(frame, text)
 
 // In the event loop.
@@ -262,10 +261,9 @@ cursor to where the left button was pressed.
 
 - `Style`: foreground, background, bold, italic, underline, reverse.
 - `Span`, `Paragraph`: inline styled text (`Span`) and single-paragraph builder
-  (`Paragraph`) with `push_text`, `push_span`, `width`, `height`, and
-  `to_text`. Text is measured in display columns, so CJK and other wide
-  graphemes take two cells. Wrapping breaks at spaces, and anywhere for text
-  without spaces.
+  (`Paragraph`) with `push_text`, `push_span`, `width`, and `height`. Text is
+  measured in display columns, so CJK and other wide graphemes take two cells.
+  Wrapping breaks at spaces, and anywhere for text without spaces.
 - `Rect`, `Layout`, `Constraint`, `Flex`: areas, and dividing them along one
   direction with spacing, a margin, and a choice of where unused space goes.
 - `Frame`: `area`, `paragraph`, `paragraphs`, `fill`, and `set_cursor` for

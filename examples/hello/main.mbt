@@ -20,7 +20,7 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   let title = @tui.Style(fg=Basic(Cyan), bold=true)
   // The input grows with what is typed, up to four rows. Its height has to be
   // known before the screen is split, so measure it at the width it will get.
-  let marker = @tui.Paragraph(@tui.Span("> ", style=dim))
+  let marker = @tui.Paragraph([Span("> ", style=dim)])
   let editor_rows = state.editor.height(
     width=size.width - marker.width(),
     max=4,
@@ -35,19 +35,22 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   guard! rows.split(frame.area()) is [header, _, body, prompt, footer]
   // The size label takes the columns it needs; the title gets the rest and is
   // cut off rather than overlapping when the terminal is narrow.
-  let size_label = @tui.Paragraph(
-    @tui.Span(" \{size.width}x\{size.height}", style=dim),
-  )
+  let size_label = @tui.Paragraph([
+    Span(" \{size.width}x\{size.height}", style=dim),
+  ])
   let columns = @tui.Layout::horizontal([Fill(1), Length(size_label.width())])
   guard! columns.split(header) is [title_area, size_area]
-  frame.paragraph(title_area, @tui.Span("moonbit-community/tui", style=title))
+  frame.paragraph(
+    title_area,
+    @tui.Paragraph([Span("moonbit-community/tui", style=title)]),
+  )
   frame.paragraph(size_area, size_label)
   // Wrap what was submitted to the body's width; the body is a scrolling
   // window onto the result.
   let history : Array[@tui.Paragraph] = []
   for text in state.submitted {
     for line in text.split("\n") {
-      history.push(@tui.Paragraph(line))
+      history.push(@tui.Paragraph([Span(line)]))
     }
   }
   frame.paragraphs(
@@ -70,15 +73,17 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   } else {
     " ↓ 下面还有"
   }
-  let more = @tui.Paragraph(@tui.Span(more, style=dim))
+  let more = @tui.Paragraph([Span(more, style=dim)])
   let columns = @tui.Layout::horizontal([Fill(1), Length(more.width())])
   guard! columns.split(footer) is [help, more_area]
   frame.paragraph(
     help,
-    @tui.Span(
-      "Enter 提交 · Shift+Enter 换行 · PgUp/PgDn 滚动 · 拖动复制 · Esc 退出",
-      style=dim,
-    ),
+    @tui.Paragraph([
+      Span(
+        "Enter 提交 · Shift+Enter 换行 · PgUp/PgDn 滚动 · 拖动复制 · Esc 退出",
+        style=dim,
+      ),
+    ]),
   )
   frame.paragraph(more_area, more)
   frame

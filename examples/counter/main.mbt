@@ -10,8 +10,14 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // Two rows at the top; the rest of the screen stays blank.
   let rows = @tui.Layout::vertical([Length(1), Length(1), Fill(1)])
   guard! rows.split(frame.area()) is [count, help, _]
-  frame.paragraph(count, [@tui.Span("count: "), @tui.Span("\{state.count}")])
-  frame.paragraph(help, @tui.Span("space: +1 · Esc: quit", style=dim))
+  frame.paragraph(
+    count,
+    @tui.Paragraph([Span("count: "), Span("\{state.count}")]),
+  )
+  frame.paragraph(
+    help,
+    @tui.Paragraph([Span("space: +1 · Esc: quit", style=dim)]),
+  )
   frame
 }
 

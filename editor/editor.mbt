@@ -838,7 +838,7 @@ pub fn Editor::draw(
           width=numbers.width - 1,
           height=1,
         ),
-        @tui.Span("\{row.line + 1}", style=number_style),
+        @tui.Paragraph([Span("\{row.line + 1}", style=number_style)]),
         align=Right,
       )
     }
@@ -849,7 +849,7 @@ pub fn Editor::draw(
       styles = line_styles
     }
     // Paint the row as runs of glyphs that share a style.
-    let paragraph = @tui.Paragraph("")
+    let paragraph = @tui.Paragraph([])
     let run = StringBuilder()
     let mut run_style = base
     for at in row.start..<row.end {

@@ -15,7 +15,10 @@ test "set_cursor is relative to its area and stays inside it" {
 ///|
 test "clipping a frame drops a wide grapheme cut by the edge" {
   let frame = Frame(width=6, height=2)
-  frame.paragraphs(frame.area(), [Paragraph("ab你好"), Paragraph("abcdef")])
+  frame.paragraphs(frame.area(), [
+    Paragraph([Span("ab你好")]),
+    Paragraph([Span("abcdef")]),
+  ])
   frame.set_cursor(frame.area(), row=1, col=5)
   let clipped = frame.clipped(width=5, height=1)
   inspect(

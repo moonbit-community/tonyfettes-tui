@@ -3,7 +3,9 @@
 /// rows tall, and return what shows.
 fn window(scroll : @tui.Scroll, count~ : Int32, height~ : Int32) -> String {
   let frame = @tui.Frame(width=4, height~)
-  let paragraphs = Array::makei(count, index => @tui.Paragraph("\{index}"))
+  let paragraphs = Array::makei(count, index => {
+    @tui.Paragraph([Span("\{index}")])
+  })
   frame.paragraphs(frame.area(), paragraphs, scroll~)
   frame.to_text().replace_all(old="\n", new=" ")
 }

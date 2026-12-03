@@ -52,7 +52,7 @@ pub fn Frame::area(Self) -> Rect
 pub fn Frame::cursor(Self) -> Cursor?
 pub fn Frame::fill(Self, Rect, style? : Style) -> Unit
 pub fn Frame::height(Self) -> Int32
-pub fn[T : ToParagraph] Frame::paragraph(Self, Rect, T, align? : Align, wrap? : Bool, scroll? : Scroll, selection? : Selection) -> Unit
+pub fn Frame::paragraph(Self, Rect, Paragraph, align? : Align, wrap? : Bool, scroll? : Scroll, selection? : Selection) -> Unit
 pub fn Frame::paragraphs(Self, Rect, ArrayView[Paragraph], align? : Align, wrap? : Bool, scroll? : Scroll, selection? : Selection) -> Unit
 pub fn Frame::set_cursor(Self, Rect, row? : Int32, col? : Int32) -> Unit
 pub fn Frame::style_at(Self, row~ : Int32, col~ : Int32) -> Style
@@ -66,13 +66,11 @@ pub fn Layout::vertical(Array[Constraint], spacing? : Int32, margin? : Int32, fl
 
 #derive(Eq, @debug.Debug)
 type Paragraph
-pub fn[T : ToParagraph] Paragraph::Paragraph(T) -> Self
+pub fn Paragraph::Paragraph(ArrayView[Span]) -> Self
 pub fn Paragraph::height(Self, width~ : Int32) -> Int32
 pub fn Paragraph::push_span(Self, Span) -> Unit
 pub fn Paragraph::push_text(Self, StringView, style? : Style) -> Unit
-pub fn Paragraph::to_text(Self) -> String
 pub fn Paragraph::width(Self) -> Int32
-pub impl ToParagraph for Paragraph
 
 #derive(Eq, @debug.Debug)
 pub struct Rect {
@@ -117,7 +115,6 @@ pub struct Span {
   style : Style
 }
 pub fn Span::Span(StringView, style? : Style) -> Self
-pub impl ToParagraph for Span
 
 #derive(Eq, @debug.Debug)
 pub struct Style {
@@ -133,10 +130,3 @@ pub fn Style::Style(fg? : @color.Color, bg? : @color.Color, bold? : Bool, italic
 // Type aliases
 
 // Traits
-pub(open) trait ToParagraph {
-  fn to_paragraph(Self) -> Paragraph
-}
-pub impl ToParagraph for String
-pub impl ToParagraph for Array[Span]
-pub impl ToParagraph for ArrayView[Span]
-pub impl ToParagraph for StringView

@@ -46,7 +46,7 @@ fn shown(frame : Frame) -> String {
 
 ///|
 fn plain(texts : Array[String]) -> Array[Paragraph] {
-  texts.map(text => Paragraph(text))
+  texts.map(text => Paragraph([Span(text)]))
 }
 
 ///|
@@ -285,7 +285,7 @@ test "either half of a wide grapheme selects all of it" {
 ///|
 test "wrapped paragraphs are copied as the text was before wrapping" {
   let selection = Selection()
-  let paragraphs = [Paragraph("the quick brown fox jumps")]
+  let paragraphs = [Paragraph([Span("the quick brown fox jumps")])]
   ignore(draw(paragraphs, selection, width=10, wrap=true))
   selection.mouse(press(1, 5))
   selection.mouse(drag(3, 10))
@@ -309,7 +309,7 @@ test "wrapped paragraphs are copied as the text was before wrapping" {
     ),
   )
   // A word broken at the edge is joined without a space.
-  let paragraphs = [Paragraph("abcdefghij")]
+  let paragraphs = [Paragraph([Span("abcdefghij")])]
   ignore(draw(paragraphs, selection, width=4, wrap=true))
   selection.mouse(press(1, 2))
   selection.mouse(drag(3, 4))
@@ -335,7 +335,7 @@ test "wrapped paragraphs are copied as the text was before wrapping" {
 
 ///|
 test "a selection stays on its text while the area scrolls" {
-  let lines = Array::makei(20, index => Paragraph("line \{index}"))
+  let lines = Array::makei(20, index => Paragraph([Span("line \{index}")]))
   let selection = Selection()
   let scroll = Scroll()
   ignore(draw(lines, selection, scroll~))
@@ -399,7 +399,7 @@ test "a selection stays on its text while the area scrolls" {
 
 ///|
 test "dragging past the bottom or top edge scrolls the area" {
-  let lines = Array::makei(20, index => Paragraph("line \{index}"))
+  let lines = Array::makei(20, index => Paragraph([Span("line \{index}")]))
   let selection = Selection()
   let scroll = Scroll()
   ignore(draw(lines, selection, scroll~))

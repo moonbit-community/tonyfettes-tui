@@ -152,10 +152,9 @@ fn normalize_runs(
 ///|
 /// One logical paragraph of styled inline text, like HTML `<p>`.
 ///
-/// Build a paragraph from a `String`, `StringView`, `Span`, or `Array[Span]`
-/// via `Paragraph(value)` (anything implementing `ToParagraph`), and append
-/// more runs with `push_text` and `push_span`. Line breaks inside a paragraph
-/// are normalized to spaces rather than splitting paragraphs; pass multiple
+/// Build a paragraph from inline spans with `Paragraph(spans)`, and extend it
+/// with `push_span` or `push_text`. Line breaks inside a paragraph are
+/// normalized to spaces rather than splitting paragraphs; pass multiple
 /// `Paragraph`s to `Frame::paragraphs` for multi-paragraph text.
 #derive(Eq, Debug)
 struct Paragraph {
@@ -164,37 +163,19 @@ struct Paragraph {
 }
 
 ///|
-/// Values that can be converted into a `Paragraph`.
-pub(open) trait ToParagraph {
-  fn to_paragraph(Self) -> Paragraph
-}
-
-///|
-fn paragraph_from_text(text : StringView, style : Style) -> Paragraph {
-  if text.is_empty() {
-    return { text: "", runs: [], }
-  }
-  if is_printable_ascii(text) {
-    return { text: text.to_owned(), runs: [{ end: text.length(), style, }], }
-  }
-  let clean = StringBuilder()
-  for cluster in @text.clusters(text) {
-    if cluster.text is ("\r\n" | "\n" | "\r") {
-      clean.write_char(' ')
-    } else if cluster.width > 0 && !cluster.is_control() {
-      clean.write_view(cluster.text)
+/// Build a paragraph from inline spans, in left-to-right order.
+pub fn Paragraph::Paragraph(spans : ArrayView[Span]) -> Paragraph {
+  if spans is [span] {
+    if span.text.is_empty() {
+      return { text: "", runs: [], }
+    }
+    if is_printable_ascii(span.text) {
+      return {
+        text: span.text,
+        runs: [{ end: span.text.length(), style: span.style, }],
+      }
     }
   }
-  let clean_text = clean.to_string()
-  if clean_text.is_empty() {
-    { text: "", runs: [], }
-  } else {
-    { text: clean_text, runs: [{ end: clean_text.length(), style, }], }
-  }
-}
-
-///|
-fn paragraph_from_spans(spans : ArrayView[Span]) -> Paragraph {
   let raw = StringBuilder()
   let raw_runs : Array[StyleRun] = []
   let mut ascii = true
@@ -216,43 +197,6 @@ fn paragraph_from_spans(spans : ArrayView[Span]) -> Paragraph {
   }
   let (text, runs) = normalize_runs(raw_text, raw_runs)
   { text, runs, }
-}
-
-///|
-pub impl ToParagraph for Paragraph with fn to_paragraph(self) {
-  self
-}
-
-///|
-pub impl ToParagraph for String with fn to_paragraph(self) {
-  paragraph_from_text(self, Style())
-}
-
-///|
-pub impl ToParagraph for StringView with fn to_paragraph(self) {
-  paragraph_from_text(self, Style())
-}
-
-///|
-pub impl ToParagraph for Span with fn to_paragraph(self) {
-  paragraph_from_text(self.text, self.style)
-}
-
-///|
-pub impl ToParagraph for Array[Span] with fn to_paragraph(self) {
-  paragraph_from_spans(self)
-}
-
-///|
-pub impl ToParagraph for ArrayView[Span] with fn to_paragraph(self) {
-  paragraph_from_spans(self)
-}
-
-///|
-/// Build a paragraph from any value implementing `ToParagraph` (`String`,
-/// `StringView`, `Span`, `Array[Span]`, or `Paragraph`).
-pub fn[T : ToParagraph] Paragraph::Paragraph(value : T) -> Paragraph {
-  T::to_paragraph(value)
 }
 
 ///|
@@ -480,10 +424,4 @@ pub fn Paragraph::height(self : Paragraph, width~ : Int32) -> Int32 {
   let lines : Array[VisualLine] = []
   self.wrap_into(width, lines)
   lines.length()
-}
-
-///|
-/// The paragraph's text without styles, as it would be displayed.
-pub fn Paragraph::to_text(self : Paragraph) -> String {
-  self.text
 }

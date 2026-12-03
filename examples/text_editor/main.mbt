@@ -45,17 +45,10 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   guard! rows.split(frame.area()) is [tabs, body, status, hints]
   // The tab bar: one tab for the open file, in the editor's own background so
   // it reads as attached to the text below it.
-  let tab = [
-    @tui.Span("  \{file_name(state.path)} ", style=tab_style),
-    @tui.Span(
-      if state.modified() {
-        "● "
-      } else {
-        "  "
-      },
-      style=modified_style,
-    ),
-  ]
+  let tab = @tui.Paragraph([
+    Span("  \{file_name(state.path)} ", style=tab_style),
+    Span(if state.modified() { "● " } else { "  " }, style=modified_style),
+  ])
   frame.fill(tabs, style=chrome_style)
   frame.paragraph(tabs, tab)
   // The text. Everything about how it looks is passed to the widget, which
@@ -74,16 +67,16 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // terminal it is the path that gets cut.
   let (line, column) = state.editor.position()
   let lines = state.editor.text().split("\n").count()
-  let right = @tui.Paragraph(
-    @tui.Span(
+  let right = @tui.Paragraph([
+    Span(
       " \{language.map(language => language.0).unwrap_or("Plain Text")}   Ln \{line + 1}, Col \{column + 1}   \{lines} lines ",
       style=status_style,
     ),
-  )
-  let left = [
-    @tui.Span(" EDIT ", style=badge_style),
-    @tui.Span(" \{state.path.unwrap_or("no file")}", style=status_style),
-  ]
+  ])
+  let left = @tui.Paragraph([
+    Span(" EDIT ", style=badge_style),
+    Span(" \{state.path.unwrap_or("no file")}", style=status_style),
+  ])
   frame.fill(status, style=status_style)
   let columns = @tui.Layout::horizontal([Fill(1), Length(right.width())])
   guard! columns.split(status) is [left_area, right_area]
@@ -92,13 +85,15 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   frame.fill(hints, style=chrome_style)
   frame.paragraph(
     hints,
-    @tui.Span(
-      " " +
-      state.message.unwrap_or(
-        "Ctrl+S save · Ctrl+Q quit · click to move the cursor · wheel to scroll",
+    @tui.Paragraph([
+      Span(
+        " " +
+        state.message.unwrap_or(
+          "Ctrl+S save · Ctrl+Q quit · click to move the cursor · wheel to scroll",
+        ),
+        style=chrome_style,
       ),
-      style=chrome_style,
-    ),
+    ]),
   )
   frame
 }
