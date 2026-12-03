@@ -20,7 +20,7 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   let title = @tui.Style(fg=Basic(Cyan), bold=true)
   // The input grows with what is typed, up to four rows. Its height has to be
   // known before the screen is split, so measure it at the width it will get.
-  let marker = @tui.Line::from_text("> ", style=dim)
+  let marker = @tui.Paragraph(@tui.Span("> ", style=dim))
   let editor_rows = state.editor.height(
     width=size.width - marker.width(),
     max=4,
@@ -35,29 +35,31 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   guard! rows.split(frame.area()) is [header, _, body, prompt, footer]
   // The size label takes the columns it needs; the title gets the rest and is
   // cut off rather than overlapping when the terminal is narrow.
-  let size_label = @tui.Line::from_text(
-    " \{size.width}x\{size.height}",
-    style=dim,
+  let size_label = @tui.Paragraph(
+    @tui.Span(" \{size.width}x\{size.height}", style=dim),
   )
   let columns = @tui.Layout::horizontal([Fill(1), Length(size_label.width())])
   guard! columns.split(header) is [title_area, size_area]
-  frame.line(
-    title_area,
-    @tui.Line::from_text("moonbit-community/tui", style=title),
-  )
-  frame.line(size_area, size_label)
+  frame.paragraph(title_area, @tui.Span("moonbit-community/tui", style=title))
+  frame.paragraph(size_area, size_label)
   // Wrap what was submitted to the body's width; the body is a scrolling
   // window onto the result.
-  let history : Array[@tui.Line] = []
+  let history : Array[@tui.Paragraph] = []
   for text in state.submitted {
     for line in text.split("\n") {
-      history.append(@tui.Line::from_text(line).wrap(body.width))
+      history.push(@tui.Paragraph(line))
     }
   }
-  frame.lines(body, history, scroll=state.scroll, selection=state.selection)
+  frame.paragraphs(
+    body,
+    history,
+    wrap=true,
+    scroll=state.scroll,
+    selection=state.selection,
+  )
   let columns = @tui.Layout::horizontal([Length(marker.width()), Fill(1)])
   guard! columns.split(prompt) is [marker_area, editor_area]
-  frame.line(marker_area, marker)
+  frame.paragraph(marker_area, marker)
   state.editor.draw(frame, editor_area)
   // The hint on the right takes its columns first, so the help text is cut
   // off rather than overlapped on a narrow terminal.
@@ -68,23 +70,23 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   } else {
     " ↓ 下面还有"
   }
-  let more = @tui.Line::from_text(more, style=dim)
+  let more = @tui.Paragraph(@tui.Span(more, style=dim))
   let columns = @tui.Layout::horizontal([Fill(1), Length(more.width())])
   guard! columns.split(footer) is [help, more_area]
-  frame.line(
+  frame.paragraph(
     help,
-    @tui.Line::from_text(
+    @tui.Span(
       "Enter 提交 · Shift+Enter 换行 · PgUp/PgDn 滚动 · 拖动复制 · Esc 退出",
       style=dim,
     ),
   )
-  frame.line(more_area, more)
+  frame.paragraph(more_area, more)
   frame
 }
 
 ///|
 async fn main {
-  @tui.with_terminal(mouse=true, terminal => {
+  @tui.with_screen(mouse=true, screen => {
     let state = State::{
       editor: Editor(),
       submitted: [],
@@ -93,8 +95,8 @@ async fn main {
       notice: "",
     }
     for ;; {
-      terminal.draw(view(state, terminal.size()))
-      match terminal.read_event() {
+      screen.draw(view(state, screen.size()))
+      match screen.read_event() {
         Input(Key(key)) => {
           state.notice = ""
           match key.code {
@@ -122,7 +124,7 @@ async fn main {
           // Copy as soon as the button is released, like a terminal that
           // copies on select.
           if mouse.kind is Release(Left) && state.selection.text() is Some(text) {
-            terminal.set_clipboard(text)
+            screen.set_clipboard(text)
             state.notice = "已复制 \{text.char_length()} 个字符"
           }
         }

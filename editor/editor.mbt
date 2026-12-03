@@ -831,14 +831,14 @@ pub fn Editor::draw(
     }
     if line_numbers is Some(number_style) && row.first {
       // One blank column separates the numbers from the text.
-      frame.line(
+      frame.paragraph(
         @tui.Rect(
           row=screen_row,
           col=numbers.col,
           width=numbers.width - 1,
           height=1,
         ),
-        @tui.Line::from_text("\{row.line + 1}", style=number_style),
+        @tui.Span("\{row.line + 1}", style=number_style),
         align=Right,
       )
     }
@@ -849,7 +849,7 @@ pub fn Editor::draw(
       styles = line_styles
     }
     // Paint the row as runs of glyphs that share a style.
-    let spans : Array[@tui.Span] = []
+    let paragraph = @tui.Paragraph("")
     let run = StringBuilder()
     let mut run_style = base
     for at in row.start..<row.end {
@@ -859,16 +859,16 @@ pub fn Editor::draw(
         base
       }
       if glyph_style != run_style && !run.is_empty() {
-        spans.push(Span(run.to_string(), style=run_style))
+        paragraph.push_text(run.to_string(), style=run_style)
         run.reset()
       }
       run_style = glyph_style
       run.write_string(self.glyphs[at].text)
     }
     if !run.is_empty() {
-      spans.push(Span(run.to_string(), style=run_style))
+      paragraph.push_text(run.to_string(), style=run_style)
     }
-    frame.line(row_area, Line(spans))
+    frame.paragraph(row_area, paragraph)
   }
   if focused {
     frame.set_cursor(

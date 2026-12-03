@@ -33,7 +33,7 @@ pub fn Cursor::Cursor(row~ : Int32, col~ : Int32) -> Cursor {
 /// cursor.
 ///
 /// A frame starts blank with the cursor hidden. Paint the whole picture into
-/// it, then hand it to `Terminal::draw`; there is no need to track what the
+/// it, then hand it to `Screen::draw`; there is no need to track what the
 /// previous frame looked like.
 ///
 /// Lay a frame out by splitting `area()` into smaller areas and painting into
@@ -118,19 +118,29 @@ fn Frame::paint(
   self : Frame,
   row : Int32,
   col : Int32,
-  glyphs : Array[Glyph],
+  glyphs : Glyphs,
   left~ : Int32,
   right~ : Int32,
+  highlight? : (Int32, Int32),
 ) -> Int32 {
   let mut col = col
+  let mut index = 0
   for glyph in glyphs {
     if col + glyph.width > right {
       break
     }
     if col >= left {
-      self.put(row, col, glyph.text, glyph.style, glyph.width)
+      let style = if highlight is Some((from, to)) &&
+        index >= from &&
+        index < to {
+        { ..glyph.style, reverse: !glyph.style.reverse, }
+      } else {
+        glyph.style
+      }
+      self.put(row, col, glyph.text.to_owned(), style, glyph.width)
     }
     col += glyph.width
+    index += 1
   }
   col
 }
@@ -142,29 +152,7 @@ pub fn Frame::area(self : Frame) -> Rect {
 }
 
 ///|
-/// Paint `text` at an exact cell: on `row`, starting at column `col`.
-///
-/// This is the lowest-level way to put text in a frame. Prefer `line`, which
-/// places text in an area and handles alignment and clipping to that area.
-/// Painting stops at the frame's right edge; a row outside the frame paints
-/// nothing.
-pub fn Frame::text(
-  self : Frame,
-  row~ : Int32,
-  col~ : Int32,
-  text : StringView,
-  style~ : Style = Style(),
-) -> Unit {
-  if row < 0 || row >= self.height {
-    return
-  }
-  let glyphs = []
-  push_glyphs(glyphs, text, style)
-  ignore(self.paint(row, col, glyphs, left=0, right=self.width))
-}
-
-///|
-/// Where a line sits when it is narrower than its area.
+/// Where text sits horizontally when a row is narrower than its area.
 #derive(Eq, Debug)
 pub(all) enum Align {
   Left
@@ -173,67 +161,86 @@ pub(all) enum Align {
 }
 
 ///|
-/// Paint `glyphs` on the first row of `area`, aligned and clipped to it.
+/// Paint `line` on the first row of `area`, aligned and clipped to it.
 fn Frame::paint_line(
   self : Frame,
   area : Rect,
-  glyphs : Array[Glyph],
+  line : VisualLine,
   align : Align,
+  highlight? : (Int32, Int32),
 ) -> Unit {
   let visible = area.intersect(self.area())
   if visible.width == 0 || visible.height == 0 || visible.row != area.row {
     return
   }
-  let mut width = 0
-  for glyph in glyphs {
-    width += glyph.width
-  }
   ignore(
     self.paint(
       area.row,
-      line_start(area, width, align),
-      glyphs,
+      line_start(area, line.width, align),
+      line.glyphs(),
       left=visible.col,
       right=visible.col + visible.width,
+      highlight?,
     ),
   )
 }
 
 ///|
-/// Paint `line` on the first row of `area`.
+/// Paint one `paragraph` into `area`, clipped to it.
 ///
-/// The line is clipped to the area: a line wider than the area is cut at the
-/// area's right edge, and nothing is painted outside it. `align` places a line
-/// narrower than the area.
-pub fn Frame::line(
+/// Without `wrap`, the paragraph is painted on the first row of `area` and cut
+/// at the area's right edge. With `wrap=true`, it wraps to `area.width` columns
+/// across the rows of `area`. `align` places rows narrower than `area`, and
+/// `scroll` and `selection` work just as in `Frame::paragraphs`.
+pub fn[T : ToParagraph] Frame::paragraph(
   self : Frame,
   area : Rect,
-  line : Line,
+  paragraph : T,
   align~ : Align = Left,
-) -> Unit {
-  self.paint_line(area, line.glyphs(), align)
-}
-
-///|
-/// Paint `lines` down the rows of `area`, one line per row, starting at the
-/// top. Lines that do not fit in the area's height are not painted.
-///
-/// With `scroll`, the area is a window onto `lines`: painting starts at the
-/// scroll position instead of the first line. Drawing also updates `scroll`
-/// with the number of lines and the area's height, which keeps the position
-/// within the content.
-///
-/// With `selection`, the text of this area can be selected with the mouse.
-/// The selected part is painted in reverse video, and drawing tells
-/// `selection` what is on screen so it can turn mouse coordinates into text.
-pub fn Frame::lines(
-  self : Frame,
-  area : Rect,
-  lines : ArrayView[Line],
-  align~ : Align = Left,
+  wrap~ : Bool = false,
   scroll? : Scroll,
   selection? : Selection,
 ) -> Unit {
+  self.paragraphs(
+    area,
+    [T::to_paragraph(paragraph)],
+    align~,
+    wrap~,
+    scroll?,
+    selection?,
+  )
+}
+
+///|
+/// Paint `paragraphs` into `area`, stacked top to bottom and clipped to it.
+///
+/// Without `wrap`, each paragraph is painted on its own row and rows wider than
+/// `area` are cut at the area's edge. With `wrap=true`, paragraphs wrap to
+/// `area.width` columns before painting. Rows beyond `area.height` are not
+/// painted, and `align` places rows narrower than `area`.
+///
+/// With `scroll`, the area is a window onto the laid-out rows: painting starts
+/// at the scroll position instead of the first row. Drawing also updates
+/// `scroll` with the row count and `area.height`, keeping the position within
+/// the content.
+///
+/// With `selection`, the text of this area can be selected with the mouse. The
+/// selected part is painted in reverse video, and drawing tells `selection`
+/// what is on screen so it can turn mouse coordinates into text.
+pub fn Frame::paragraphs(
+  self : Frame,
+  area : Rect,
+  paragraphs : ArrayView[Paragraph],
+  align~ : Align = Left,
+  wrap~ : Bool = false,
+  scroll? : Scroll,
+  selection? : Selection,
+) -> Unit {
+  let lines = if wrap {
+    layout_paragraphs(paragraphs, width=area.width)
+  } else {
+    layout_paragraphs(paragraphs)
+  }
   let first = if scroll is Some(scroll) {
     scroll.fit(content=lines.length(), height=area.height)
   } else {
@@ -243,21 +250,17 @@ pub fn Frame::lines(
     selection.record(area, lines, first~, align~, scroll~)
   }
   for index in 0..<(lines.length() - first).min(area.height) {
-    let glyphs = lines[first + index].glyphs()
-    if selection is Some(selection) &&
-      selection.range_in(first + index, glyphs.length()) is Some((from, to)) {
-      for at in from..<to {
-        let glyph = glyphs[at]
-        glyphs[at] = {
-          ..glyph,
-          style: { ..glyph.style, reverse: !glyph.style.reverse, },
-        }
-      }
+    let line = lines[first + index]
+    let highlight = if selection is Some(selection) {
+      selection.range_in(first + index, line.glyph_count())
+    } else {
+      None
     }
     self.paint_line(
       Rect(row=area.row + index, col=area.col, width=area.width, height=1),
-      glyphs,
+      line,
       align,
+      highlight?,
     )
   }
 }

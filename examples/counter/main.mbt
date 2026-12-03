@@ -10,18 +10,18 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // Two rows at the top; the rest of the screen stays blank.
   let rows = @tui.Layout::vertical([Length(1), Length(1), Fill(1)])
   guard! rows.split(frame.area()) is [count, help, _]
-  frame.line(count, @tui.Line([Span("count: "), Span("\{state.count}")]))
-  frame.line(help, @tui.Line::from_text("space: +1 · Esc: quit", style=dim))
+  frame.paragraph(count, [@tui.Span("count: "), @tui.Span("\{state.count}")])
+  frame.paragraph(help, @tui.Span("space: +1 · Esc: quit", style=dim))
   frame
 }
 
 ///|
 async fn main {
-  @tui.with_terminal(terminal => {
+  @tui.with_screen(screen => {
     let state = State::{ count: 0, }
     for ;; {
-      terminal.draw(view(state, terminal.size()))
-      match terminal.read_event() {
+      screen.draw(view(state, screen.size()))
+      match screen.read_event() {
         Input(Key(key)) =>
           match key.code {
             Escape => break

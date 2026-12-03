@@ -45,24 +45,25 @@ fn shown(frame : Frame) -> String {
 }
 
 ///|
-fn plain(texts : Array[String]) -> Array[Line] {
-  texts.map(text => Line::from_text(text))
+fn plain(texts : Array[String]) -> Array[Paragraph] {
+  texts.map(text => Paragraph(text))
 }
 
 ///|
-/// Draw `lines` into an area that leaves one blank row and column around it,
-/// so tests exercise coordinates that are not the frame's own.
+/// Draw `paragraphs` into an area that leaves one blank row and column around
+/// it, so tests exercise coordinates that are not the frame's own.
 fn draw(
-  lines : Array[Line],
+  paragraphs : ArrayView[Paragraph],
   selection : Selection,
   scroll? : Scroll,
   width~ : Int32 = 12,
   height~ : Int32 = 3,
   align~ : Align = Left,
+  wrap~ : Bool = false,
 ) -> Frame {
   let frame = Frame(width=width + 2, height=height + 2)
   let area = Rect(row=1, col=1, width~, height~)
-  frame.lines(area, lines, align~, scroll?, selection~)
+  frame.paragraphs(area, paragraphs, align~, wrap~, scroll?, selection~)
   frame
 }
 
@@ -282,14 +283,14 @@ test "either half of a wide grapheme selects all of it" {
 }
 
 ///|
-test "wrapped lines are copied as the text was before wrapping" {
+test "wrapped paragraphs are copied as the text was before wrapping" {
   let selection = Selection()
-  let lines = Line::from_text("the quick brown fox jumps").wrap(10)
-  ignore(draw(lines, selection))
+  let paragraphs = [Paragraph("the quick brown fox jumps")]
+  ignore(draw(paragraphs, selection, width=10, wrap=true))
   selection.mouse(press(1, 5))
-  selection.mouse(drag(3, 12))
+  selection.mouse(drag(3, 10))
   inspect(
-    shown(draw(lines, selection)),
+    shown(draw(paragraphs, selection, width=10, wrap=true)),
     content=(
       #|
       #| the quick
@@ -308,24 +309,21 @@ test "wrapped lines are copied as the text was before wrapping" {
     ),
   )
   // A word broken at the edge is joined without a space.
-  let lines = Line::from_text("abcdefghij").wrap(4)
-  ignore(draw(lines, selection))
+  let paragraphs = [Paragraph("abcdefghij")]
+  ignore(draw(paragraphs, selection, width=4, wrap=true))
   selection.mouse(press(1, 2))
-  selection.mouse(drag(3, 12))
+  selection.mouse(drag(3, 4))
   inspect(
     selection.text().unwrap_or("(none)"),
     content=(
       #|bcdefghij
     ),
   )
-  // Separate lines still get a newline between them.
-  let lines = [
-    ..Line::from_text("one two three").wrap(8),
-    Line::from_text("four"),
-  ]
-  ignore(draw(lines, selection))
+  // Separate paragraphs still get a newline between them.
+  let paragraphs = plain(["one two three", "four"])
+  ignore(draw(paragraphs, selection, width=8, wrap=true))
   selection.mouse(press(1, 1))
-  selection.mouse(drag(3, 12))
+  selection.mouse(drag(3, 8))
   inspect(
     selection.text().unwrap_or("(none)"),
     content=(
@@ -337,7 +335,7 @@ test "wrapped lines are copied as the text was before wrapping" {
 
 ///|
 test "a selection stays on its text while the area scrolls" {
-  let lines = Array::makei(20, index => Line::from_text("line \{index}"))
+  let lines = Array::makei(20, index => Paragraph("line \{index}"))
   let selection = Selection()
   let scroll = Scroll()
   ignore(draw(lines, selection, scroll~))
@@ -401,7 +399,7 @@ test "a selection stays on its text while the area scrolls" {
 
 ///|
 test "dragging past the bottom or top edge scrolls the area" {
-  let lines = Array::makei(20, index => Line::from_text("line \{index}"))
+  let lines = Array::makei(20, index => Paragraph("line \{index}"))
   let selection = Selection()
   let scroll = Scroll()
   ignore(draw(lines, selection, scroll~))
@@ -473,7 +471,7 @@ test "a selection survives added lines but not a change of width" {
   selection.mouse(press(1, 1))
   selection.mouse(drag(2, 4))
   selection.mouse(release(2, 4))
-  lines.push(Line::from_text("gamma"))
+  let lines = plain(["alpha", "beta", "gamma"])
   ignore(draw(lines, selection))
   inspect(
     selection.text().unwrap_or("(none)"),
@@ -495,7 +493,7 @@ test "a selection is dropped when its lines are gone" {
   selection.mouse(drag(3, 3))
   ignore(draw(plain(["alpha"]), selection))
   assert_true(selection.text() is None)
-  // With no lines at all there is nothing to select.
+  // With no paragraphs at all there is nothing to select.
   ignore(draw([], selection))
   selection.mouse(press(1, 1))
   selection.mouse(drag(2, 3))

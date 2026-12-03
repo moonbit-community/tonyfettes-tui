@@ -13,12 +13,14 @@ the frame already on screen and sends only the cells that differ.
 
 - A `Frame` is a grid of styled cells that starts blank.
 - You lay it out top-down: split the frame's area into smaller areas, then
-  paint a `Line` into each. You never compute a column by hand.
+  paint a `Paragraph` (or `Array[Paragraph]`) into each. You never compute a
+  column by hand.
 - The loop is yours: read an event, update your state, draw. There are no
   callbacks, message types, or widget trees.
-- A `Terminal` is a full-screen session. It owns raw mode, the alternate
-  screen, and restoring the terminal when your code returns, raises, or is
-  cancelled.
+- A `Screen` is the handle to the terminal: a full-screen session. It owns raw
+  mode, the alternate screen, and restoring the terminal when your code
+  returns, raises, or is cancelled. The device itself is `@tty.Tty`; the
+  `Screen` is what you draw to and read events from.
 
 ```moonbit
 ///|
@@ -33,18 +35,18 @@ fn view(state : State, size : @tui.Size) -> @tui.Frame {
   // Two rows at the top; the rest of the screen stays blank.
   let rows = @tui.Layout::vertical([Length(1), Length(1), Fill(1)])
   guard! rows.split(frame.area()) is [count, help, _]
-  frame.line(count, @tui.Line([Span("count: "), Span("\{state.count}")]))
-  frame.line(help, @tui.Line::from_text("space: +1 · Esc: quit", style=dim))
+  frame.paragraph(count, [@tui.Span("count: "), @tui.Span("\{state.count}")])
+  frame.paragraph(help, @tui.Span("space: +1 · Esc: quit", style=dim))
   frame
 }
 
 ///|
 async fn main {
-  @tui.with_terminal(terminal => {
+  @tui.with_screen(screen => {
     let state = State::{ count: 0, }
     for ;; {
-      terminal.draw(view(state, terminal.size()))
-      match terminal.read_event() {
+      screen.draw(view(state, screen.size()))
+      match screen.read_event() {
         Input(Key(key)) =>
           match key.code {
             Escape => break
@@ -112,25 +114,29 @@ let columns = @tui.Layout::horizontal([Length(40)], flex=Center)
 guard! columns.split(band) is [dialog]
 ```
 
-**Lines** say what goes there. A `Line` is a row of `Span`s, each with its own
-style. A line knows its `width()` in display columns and can `wrap(width)`
-itself into several lines.
+**Paragraphs** say what goes there. Like HTML `<span>` and `<p>`, a `Span` is
+an inline run of text in one style, and a `Paragraph` is one logical paragraph
+built via `Paragraph(value)` from any `ToParagraph` (`String`, `StringView`,
+`Span`, or `Array[Span]`) and extended with `push_text` or `push_span`. A
+paragraph knows its natural `width()` and its wrapped `height(width~)`, and
+`Frame::paragraph` (which also accepts any `ToParagraph`) / `Frame::paragraphs`
+paint into an area with optional alignment and wrapping.
 
 ```moonbit
-let prompt = @tui.Line([Span("> ", style=dim), Span(input)])
-frame.line(area, prompt)                    // clipped to the area
-frame.line(area, status, align=Right)
-frame.lines(body, long_line.wrap(body.width))
-frame.set_cursor(area, col=prompt.width())  // relative to the area
+let prompt = @tui.Paragraph([@tui.Span("> ", style=dim), @tui.Span(input)])
+frame.paragraph(area, prompt)                    // clipped to the area
+frame.paragraph(area, status, align=Right)
+frame.paragraph(body, long_paragraph, wrap=true)
+frame.set_cursor(area, col=prompt.width())       // relative to the area
 ```
 
-Painting is clipped to the area it is given, so a line that is too long is cut
-off instead of spilling into its neighbour.
+Painting is clipped to the area it is given, so text that is too wide or tall
+is cut off instead of spilling into its neighbour.
 
 ## Scrolling
 
-An area becomes a window onto a longer list of lines when you draw it with a
-`Scroll`. The scroll position is part of your state, like everything else:
+An area becomes a window onto longer text when you draw it with a `Scroll`. The
+scroll position is part of your state, like everything else:
 
 ```moonbit
 struct State {
@@ -138,8 +144,9 @@ struct State {
   scroll : @tui.Scroll // Scroll(stick_to_bottom=true) for a chat or a log
 }
 
-// In view: wrap to the area's width, then draw through the scroll position.
-frame.lines(body, lines, scroll=state.scroll)
+// In view: wrap to the area's width and draw through the scroll position.
+let history = state.log.map(s => @tui.Paragraph(s))
+frame.paragraphs(body, history, wrap=true, scroll=state.scroll)
 
 // In the event loop:
 PageUp => state.scroll.page_up()
@@ -155,7 +162,7 @@ follows again once they return to the end. `at_bottom()` is there for a "more
 below" hint.
 
 Mouse events, including the wheel, arrive only when the session is started with
-`with_terminal(mouse=true, ...)`. The terminal then stops handling the mouse
+`with_screen(mouse=true, ...)`. The terminal then stops handling the mouse
 itself, so its own text selection does not work while the session runs.
 
 ## Selection and copy
@@ -165,13 +172,13 @@ application does it. A `Selection` is the selection over the lines of one area:
 
 ```moonbit
 // In view:
-frame.lines(body, lines, scroll=state.scroll, selection=state.selection)
+frame.paragraphs(body, history, wrap=true, scroll=state.scroll, selection=state.selection)
 
 // In the event loop:
 Input(Mouse(mouse)) => {
   state.selection.mouse(mouse)
   if mouse.kind is Release(Left) && state.selection.text() is Some(text) {
-    terminal.set_clipboard(text)
+    screen.set_clipboard(text)
   }
 }
 ```
@@ -184,11 +191,11 @@ your choice: the snippet copies as soon as the button is released, but
 - The selection is tied to the lines, not to screen cells. It stays on the same
   text while the area scrolls, and it can be longer than the screen: dragging
   past the top or bottom edge scrolls the area.
-- Lines made by `Line::wrap` are copied as the text was before wrapping. Only
-  real line ends become newlines.
+- Rows created by `Frame::paragraphs(..., wrap=true)` are copied as the text
+  was before wrapping. Only real paragraph ends become newlines.
 - A selection is dropped when the area's width changes or when the lines it
   covers are gone.
-- `Terminal::set_clipboard` asks the terminal to set the system clipboard
+- `Screen::set_clipboard` asks the terminal to set the system clipboard
   (OSC 52), which also works over SSH. Some terminals ignore that request, so
   when the program runs on the user's own machine the text is also handed to
   `pbcopy` (macOS) or `wl-copy`, `xclip`, or `xsel` (Linux). Over SSH only the
@@ -209,7 +216,7 @@ let layout = @tui.Layout::vertical([Fill(1), Length(rows)])
 guard! layout.split(frame.area()) is [body, input]
 let layout = @tui.Layout::horizontal([Length(2), Fill(1)])
 guard! layout.split(input) is [marker, text]
-frame.line(marker, @tui.Line::from_text("> "))
+frame.paragraph(marker, @tui.Paragraph("> "))
 state.editor.draw(frame, text)
 
 // In the event loop.
@@ -254,20 +261,22 @@ cursor to where the left button was pressed.
 ## What is here
 
 - `Style`: foreground, background, bold, italic, underline, reverse.
-- `Span`, `Line`: styled text with `width`, `wrap`, and `to_text`. Text is
-  measured in display columns, so CJK and other wide graphemes take two cells.
-  Wrapping breaks at spaces, and anywhere for text without spaces.
+- `Span`, `Paragraph`: inline styled text (`Span`) and single-paragraph builder
+  (`Paragraph`) with `push_text`, `push_span`, `width`, `height`, and
+  `to_text`. Text is measured in display columns, so CJK and other wide
+  graphemes take two cells. Wrapping breaks at spaces, and anywhere for text
+  without spaces.
 - `Rect`, `Layout`, `Constraint`, `Flex`: areas, and dividing them along one
   direction with spacing, a margin, and a choice of where unused space goes.
-- `Frame`: `area`, `line`, `lines`, `fill`, `set_cursor`, and `text` for
-  painting at an exact cell; `to_text`, `cursor`, and `style_at` for reading a
-  frame back in tests. Control characters never become cell content.
+- `Frame`: `area`, `paragraph`, `paragraphs`, `fill`, and `set_cursor` for
+  painting into areas; `to_text`, `cursor`, and `style_at` for reading a frame
+  back in tests. Control characters never become cell content.
 - `Scroll`: a scroll position with `scroll_by`, `page_up`, `page_down`,
   `to_top`, `to_bottom`, and optional following of the end.
 - `Selection`: a mouse selection over an area's lines, with `mouse`, `text`,
   and `clear`.
-- `with_terminal`, `Terminal::size`, `Terminal::draw`, `Terminal::read_event`,
-  `Terminal::set_clipboard`. Each draw is one write, wrapped in a synchronized
+- `with_screen`, `Screen::size`, `Screen::draw`, `Screen::read_event`,
+  `Screen::set_clipboard`. Each draw is one write, wrapped in a synchronized
   update. Mouse reporting is opt-in.
 - `editor` package: `Editor`, a multi-line text input with `draw`, `key`,
   `mouse`, `insert`, `text`, `set_text`, `clear`, `height`, `position`, and

@@ -13,16 +13,17 @@ fn Position::before(self : Position, other : Position) -> Bool {
 }
 
 ///|
-/// A mouse selection over the lines of one area.
+/// A mouse selection over the text of one area.
 ///
 /// Keep one `Selection` in your state for the region whose text can be
-/// selected, pass it to `Frame::lines` when drawing, and feed it mouse events
-/// with `mouse`. The selection is made by dragging with the left button; it is
-/// highlighted on the next draw, and `text` returns what it covers.
+/// selected, pass it to `Frame::paragraphs` (or `Frame::paragraph`) when
+/// drawing, and feed it mouse events with `mouse`. The selection is made by
+/// dragging with the left button; it is highlighted on the next draw, and
+/// `text` returns what it covers.
 ///
-/// The selection is anchored to the lines, not to the screen, so it stays on
-/// the same text while the area scrolls, and it can cover more than fits on
-/// screen: dragging past the top or bottom edge scrolls the area.
+/// The selection is anchored to the laid-out rows, not to the screen, so it
+/// stays on the same text while the area scrolls, and it can cover more than
+/// fits on screen: dragging past the top or bottom edge scrolls the area.
 struct Selection {
   // Where the button went down, and where the pointer is now.
   mut anchor : Position
@@ -32,7 +33,7 @@ struct Selection {
   // There is a selection: the pointer moved while the button was down.
   mut selected : Bool
   // What the last draw showed, which is what mouse coordinates refer to.
-  mut lines : ArrayView[Line]
+  mut lines : Array[VisualLine]
   mut area : Rect
   mut first : Int32
   mut align : Align
@@ -48,7 +49,7 @@ pub fn Selection::Selection() -> Selection {
     head: origin,
     dragging: false,
     selected: false,
-    lines: [][:],
+    lines: [],
     area: Rect(row=0, col=0, width=0, height=0),
     first: 0,
     align: Left,
@@ -70,7 +71,7 @@ pub fn Selection::clear(self : Selection) -> Unit {
 fn Selection::record(
   self : Selection,
   area : Rect,
-  lines : ArrayView[Line],
+  lines : Array[VisualLine],
   first~ : Int32,
   align~ : Align,
   scroll~ : Scroll?,
@@ -105,19 +106,17 @@ fn Selection::position_in(
   line : Int32,
   col : Int32,
 ) -> Position {
-  let glyphs = self.lines[line].glyphs()
-  let mut width = 0
-  for glyph in glyphs {
-    width += glyph.width
-  }
-  let mut right = line_start(self.area, width, self.align)
-  for index, glyph in glyphs {
+  let visual = self.lines[line]
+  let mut right = line_start(self.area, visual.width, self.align)
+  let mut index = 0
+  for glyph in visual.glyphs() {
     right += glyph.width
     if col < right {
       return { line, glyph: index, }
     }
+    index += 1
   }
-  { line, glyph: glyphs.length(), }
+  { line, glyph: index, }
 }
 
 ///|
@@ -142,11 +141,11 @@ fn Selection::position(self : Selection, row : Int32, col : Int32) -> Position? 
       self.first = scroll.offset()
     }
     let line = (self.first + self.area.height - 1).clamp(min=0, max=last)
-    return Some({ line, glyph: self.lines[line].glyphs().length(), })
+    return Some({ line, glyph: self.lines[line].glyph_count(), })
   }
   let line = self.first + row - self.area.row
   if line > last {
-    Some({ line: last, glyph: self.lines[last].glyphs().length(), })
+    Some({ line: last, glyph: self.lines[last].glyph_count(), })
   } else {
     Some(self.position_in(line, col))
   }
@@ -219,9 +218,9 @@ fn Selection::range_in(
 ///|
 /// The selected text, or `None` when nothing is selected.
 ///
-/// Lines are joined with newlines, except where `Line::wrap` broke one line
-/// into several: those are joined the way they were before wrapping, so the
-/// result is the original text rather than the text as it happened to wrap.
+/// Paragraphs are joined with newlines, while rows created by wrapping are
+/// joined the way they were before wrapping, so the result is the original
+/// text rather than the text as it happened to wrap.
 pub fn Selection::text(self : Selection) -> String? {
   if !self.selected {
     return None
@@ -231,10 +230,16 @@ pub fn Selection::text(self : Selection) -> String? {
   let text = StringBuilder()
   for index in first..<=last {
     let line = self.lines[index]
-    let glyphs = line.glyphs()
-    if self.range_in(index, glyphs.length()) is Some((from, to)) {
-      for glyph in glyphs[from:to] {
-        text.write_string(glyph.text)
+    if self.range_in(index, line.glyph_count()) is Some((from, to)) {
+      let mut at = 0
+      for glyph in line.glyphs() {
+        if at >= to {
+          break
+        }
+        if at >= from {
+          text.write_view(glyph.text)
+        }
+        at += 1
       }
     }
     if index < last {
