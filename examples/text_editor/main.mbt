@@ -115,7 +115,7 @@ async fn save(state : State) -> Unit {
     return
   }
   let text = state.editor.text()
-  @fs.write_file(path, text, create_mode=CreateOrTruncate) catch {
+  @fs.write_text(path, text, create_mode=CreateOrTruncate) catch {
     error => {
       state.message = Some("Could not save \{path}: \{error}")
       return
@@ -160,7 +160,7 @@ async fn main {
     None
   }
   let text = if path is Some(path) && @fs.exists(path) {
-    @fs.read_file(path).text()
+    @fs.read_text(path)
   } else {
     ""
   }
