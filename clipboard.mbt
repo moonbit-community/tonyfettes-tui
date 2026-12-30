@@ -53,22 +53,17 @@ async fn ClipboardCommand::copy(
 ) -> Unit {
   let finished = @async.with_timeout_opt(2000, () => {
     @async.with_task_group(group => {
-      let (input, writer) = @process.write_to_process()
-      let output = @process.redirect_to_file("/dev/null")
-      group.spawn_bg(() => {
-        defer writer.close()
-        writer.write(text)
-      })
-      ignore(
-        @process.run(
-          self.program,
-          self.args,
-          stdin=input,
-          stdout=output,
-          stderr=output,
-          cancel_handler=@process.hard_cancel(),
-        ),
+      let proc = @process.spawn(
+        group,
+        self.program,
+        self.args,
+        stdin=FeedFromParent,
+        stdout=Discard,
+        stderr=Discard,
+        cancel_handler=@process.hard_cancel(),
       )
+      defer proc.stdin.close()
+      proc.stdin.text.write(text)
     })
   }) catch {
     _ => None
