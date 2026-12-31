@@ -1,6 +1,6 @@
 name = "moonbit-community/tui"
 
-version = "0.1.0"
+version = "0.1.1"
 
 import {
   "moonbit-community/tty@0.8.0",
